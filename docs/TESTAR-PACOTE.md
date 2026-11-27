@@ -55,7 +55,7 @@ No passo 5, procure `config.json`, `deskdeck.log` e `layout.local.json` na pasta
 
 Depois que o workflow estiver na branch padrão, abra **Actions → Release Windows → Run workflow**. A execução manual deve montar e testar o pacote em `windows-latest` e disponibilizar o ZIP, o `checksums.txt` e os instaladores em **Artifacts**.
 
-Quando for publicar uma versão, confirme que `package.json` e `package-lock.json` têm a mesma versão. A tag precisa usar essa versão com o prefixo `v`, por exemplo `v0.1.0`. Ao enviar a tag ao GitHub, o workflow deve publicar o pacote e os instaladores na página **Releases** depois que o teste passar.
+Quando for publicar uma versão, confirme que `package.json` e `package-lock.json` têm a mesma versão. A tag precisa usar essa versão com o prefixo `v`, por exemplo `v0.1.1`. Ao enviar a tag ao GitHub, o workflow deve publicar o pacote e os instaladores na página **Releases** depois que o teste passar.
 
 ## Testar o instalador
 
@@ -63,7 +63,7 @@ No Windows Sandbox, baixe `instalar.bat` da página **Releases** e abra com dois
 
 ```powershell
 # Mostra a instalacao planejada, sem criar arquivos ou atalhos
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Version 0.1.0 -NoAutostart -DryRun
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Version 0.1.1 -NoAutostart -DryRun
 
 # Instala e deixa o servidor parado
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes -NoAutostart -NoStart
@@ -87,5 +87,6 @@ O instalador já passou por testes no PowerShell 5.1 com releases simuladas, o A
 - [ ] **Android 5.** Quando houver um aparelho disponível, abrir `http://127.0.0.1:3000` no navegador, confirmar que os widgets carregam e verificar se as leituras voltam após desconectar e reconectar o cabo.
 - [ ] **ZIP com APK real.** Gerar com `android\DeskDeck.apk` presente, conferir sua inclusão no ZIP e testar a instalação no aparelho quando o monitor USB tiver essa função.
 - [x] **GitHub Actions manual.** A execução nº 2 na branch `main` gerou o ZIP, verificou o SHA-256, abriu o servidor empacotado e disponibilizou os arquivos em **Artifacts**. [Execução nº 2](https://github.com/brixnf/desk-deck/actions/runs/46080551732)
-- [ ] **Primeira publicação em Releases.** Publicar a tag `v0.1.0`. Baixar os arquivos da release, validar o hash e conferir a abertura.
+- [x] **Primeira publicação em Releases.** O workflow da tag `v0.1.0` abriu o servidor do ZIP antes de publicar os quatro arquivos. O SHA-256 também conferiu após o download da release. [Release v0.1.0](https://github.com/brixnf/desk-deck/releases/tag/v0.1.0)
+- [ ] **Publicar e validar a correção do instalador.** O `setup.ps1` da `v0.1.0` foi publicado com um marcador de codificação que atrapalha sua execução como texto no PowerShell 5.1. A `v0.1.1` remove o marcador. Depois da publicação, repetir a simulação a partir do arquivo baixado e testar o instalador de duplo clique.
 - [ ] **Instalador publicado em Windows limpo.** Validar o duplo clique e o comando `irm | iex` com os arquivos da release, em uma conta sem privilégios de administrador. Conferir a abertura pelo menu Iniciar e a inicialização sem janela após sair e entrar no Windows.

@@ -92,7 +92,12 @@ jobs:
           if (-not $setup.Contains($setupMarker) -or -not $bat.Contains($batMarker)) { throw 'Marcador de repositorio ausente.' }
           $setup = $setup.Replace($setupMarker, ('$publishedRepository = ' + "'$repo'"))
           $bat = $bat.Replace($batMarker, ('set "DESKDECK_RELEASE_REPOSITORY={0}"' -f $repo))
-          Set-Content -LiteralPath dist/setup.ps1 -Value $setup -Encoding UTF8
+          $setupPath = Join-Path (Resolve-Path -LiteralPath dist).ProviderPath 'setup.ps1'
+          # Windows PowerShell recebe o asset como texto e precisa que comece sem BOM.
+          [IO.File]::WriteAllText($setupPath, $setup, [Text.UTF8Encoding]::new($false))
+          $downloadedSetup = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($setupPath))
+          if (-not $downloadedSetup.StartsWith('#Requires')) { throw 'Codificacao inesperada no instalador.' }
+          [void][scriptblock]::Create($downloadedSetup)
           Set-Content -LiteralPath dist/instalar.bat -Value $bat -Encoding ASCII
 
       - name: Guardar os arquivos do pacote
