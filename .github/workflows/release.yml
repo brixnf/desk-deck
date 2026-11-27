@@ -1,0 +1,130 @@
+name: Release Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Montar e testar o ZIP x64
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Conferir a versao
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $lock = Get-Content -Raw package-lock.json | ConvertFrom-Json
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $lock.version -ne $version) {
+            throw 'A versao do package.json precisa ser X.Y.Z e corresponder ao package-lock.json.'
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "A tag precisa ser v$version, conforme package.json."
+          }
+
+      - name: Gerar ZIP e checksums.txt
+        run: .\scripts\build-windows-zip.ps1
+
+      - name: Verificar checksum e iniciar o pacote
+        run: |
+          $zip = (Resolve-Path -LiteralPath 'dist\deskdeck-win-x64.zip').ProviderPath
+          $digest = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+          $manifest = (Get-Content -LiteralPath 'dist\checksums.txt' -Raw).Trim()
+          if ($manifest -ine "$digest  deskdeck-win-x64.zip") {
+            throw 'O SHA-256 do pacote nao confere.'
+          }
+          $app = Join-Path $env:RUNNER_TEMP 'deskdeck-app'
+          Expand-Archive -LiteralPath $zip -DestinationPath $app
+          $node = Join-Path $app 'node.exe'
+          $arch = & $node -p 'process.arch'
+          if ($LASTEXITCODE -ne 0 -or $arch -ne 'x64') {
+            throw 'O pacote precisa incluir um Node.js x64 funcional.'
+          }
+          $env:DESKDECK_DATA = Join-Path $env:RUNNER_TEMP 'deskdeck-user-data'
+          $server = Start-Process -FilePath $node -ArgumentList 'server/index.js' -WorkingDirectory $app -WindowStyle Hidden -PassThru
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 30 -and -not $server.HasExited; $attempt++) {
+              try {
+                $state = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:3000/api/layout' -TimeoutSec 2
+                if ($state.pages) { $ready = $true; break }
+              } catch {
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (-not $ready) { throw 'O servidor do pacote nao respondeu com um layout.' }
+            $editor = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/editor' -TimeoutSec 5
+            if ($editor.StatusCode -ne 200) { throw 'O editor do pacote nao abriu.' }
+            foreach ($file in @('config.json', 'deskdeck.log')) {
+              if (-not (Test-Path -LiteralPath (Join-Path $env:DESKDECK_DATA $file) -PathType Leaf)) {
+                throw "O servidor nao criou $file na pasta de dados."
+              }
+            }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -InputObject $server }
+            Get-Content -LiteralPath (Join-Path $env:DESKDECK_DATA 'deskdeck.log') -ErrorAction SilentlyContinue
+          }
+
+      - name: Preparar instaladores para este repositorio
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          if ($repo -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') { throw 'Repositorio invalido.' }
+          $setup = Get-Content -LiteralPath setup.ps1 -Raw
+          $bat = Get-Content -LiteralPath instalar.bat -Raw
+          $setupMarker = '$publishedRepository = ' + "''"
+          $batMarker = 'set "DESKDECK_RELEASE_REPOSITORY="'
+          if (-not $setup.Contains($setupMarker) -or -not $bat.Contains($batMarker)) { throw 'Marcador de repositorio ausente.' }
+          $setup = $setup.Replace($setupMarker, ('$publishedRepository = ' + "'$repo'"))
+          $bat = $bat.Replace($batMarker, ('set "DESKDECK_RELEASE_REPOSITORY={0}"' -f $repo))
+          Set-Content -LiteralPath dist/setup.ps1 -Value $setup -Encoding UTF8
+          Set-Content -LiteralPath dist/instalar.bat -Value $bat -Encoding ASCII
+
+      - name: Guardar os arquivos do pacote
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deskdeck-win-x64
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          path: |
+            dist/deskdeck-win-x64.zip
+            dist/checksums.txt
+            dist/setup.ps1
+            dist/instalar.bat
+
+  publish:
+    name: Publicar a release da tag
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: deskdeck-win-x64
+          path: dist
+
+      - name: Publicar ZIP, checksum e instaladores
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME 'dist/deskdeck-win-x64.zip' 'dist/checksums.txt' 'dist/setup.ps1' 'dist/instalar.bat' --repo $env:GITHUB_REPOSITORY --verify-tag --title "Desk Deck $env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel publicar a release.' }

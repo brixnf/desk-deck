@@ -1,0 +1,737 @@
+<div class="viz-dotted-background" id="deck-media-comparison">
+  <style>
+    #deck-media-comparison {
+      padding: clamp(8px, 2cqw, 18px) 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    #deck-media-comparison * { box-sizing: border-box; }
+    #deck-media-comparison [hidden] { display: none !important; }
+    #deck-media-comparison .deck {
+      --ink: #f1f4f4;
+      --soft: #abbabf;
+      --tint: #95e4d0;
+      --halo: 24%;
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      grid-template-rows: 1fr auto;
+      min-height: 340px;
+      aspect-ratio: 16 / 9;
+      padding: clamp(14px, 2.8cqw, 26px) clamp(14px, 3cqw, 28px) 12px;
+      gap: 13px;
+      overflow: hidden;
+      border: 1px solid #32393d;
+      border-radius: 24px;
+      background: #111418;
+      color: var(--ink);
+      box-shadow: 0 10px 30px #0003;
+    }
+    #deck-media-comparison .deck::before {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      background: radial-gradient(ellipse at 21% 42%, var(--tint), transparent 65%);
+      opacity: .08;
+      content: "";
+    }
+    #deck-media-comparison .player,
+    #deck-media-comparison .exhibit {
+      display: grid;
+      align-items: stretch;
+      grid-template-columns: minmax(0, 1.03fr) minmax(0, .97fr);
+      gap: clamp(12px, 3cqw, 24px);
+    }
+    #deck-media-comparison .now {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      justify-items: start;
+      align-items: center;
+      min-width: 0;
+      gap: 10px;
+    }
+    #deck-media-comparison .source {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--soft);
+      font-size: 12px;
+    }
+    #deck-media-comparison .source::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--tint);
+      content: "";
+    }
+    #deck-media-comparison button {
+      font: inherit;
+      color: inherit;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #deck-media-comparison button:focus-visible {
+      outline: 2px solid var(--ink);
+      outline-offset: 4px;
+    }
+    #deck-media-comparison .show-cover {
+      position: relative;
+      display: grid;
+      width: min(100%, 176px);
+      padding: 0;
+      border: 0;
+      border-radius: 14px;
+      background: transparent;
+    }
+    #deck-media-comparison .art {
+      --sky: #253f50;
+      --night: #0b1524;
+      --land: #0f242d;
+      --ridge: #1d3742;
+      --sun: #ddf5ce;
+      --edge: #80c5ba;
+      position: relative;
+      display: block;
+      overflow: hidden;
+      width: 100%;
+      aspect-ratio: 1;
+      border: 1px solid color-mix(in srgb, var(--tint) 50%, #252930);
+      border-radius: inherit;
+      background: radial-gradient(ellipse at 49% 66%, var(--edge), transparent 53%),
+        linear-gradient(175deg, var(--night), var(--sky) 59%, var(--land));
+      box-shadow: 0 6px 25px color-mix(in srgb, var(--tint) 12%, transparent);
+    }
+    #deck-media-comparison .art[data-track="warm"] {
+      --sky: #603337;
+      --night: #20172b;
+      --land: #31212f;
+      --ridge: #573439;
+      --sun: #ffe0a6;
+      --edge: #e98a65;
+    }
+    #deck-media-comparison .art::before {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 20% 24%, #fff9 0 1px, transparent 1.5px),
+        radial-gradient(circle at 79% 32%, #fff7 0 1px, transparent 1.5px),
+        radial-gradient(circle at 68% 13%, #fff9 0 1px, transparent 1.5px),
+        radial-gradient(circle at 32% 14%, #fff6 0 1px, transparent 1.5px),
+        radial-gradient(circle at 14% 41%, #fff6 0 1px, transparent 1.5px),
+        radial-gradient(circle at 85% 18%, #fff7 0 1px, transparent 1.5px);
+      content: "";
+    }
+    #deck-media-comparison .sun {
+      position: absolute;
+      inset: 23% 30% auto;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: linear-gradient(var(--sun) 12%, var(--edge));
+      box-shadow: 0 0 24px color-mix(in srgb, var(--sun) 42%, transparent);
+    }
+    #deck-media-comparison .ridge {
+      position: absolute;
+      inset: 50% 0 0;
+      background: linear-gradient(160deg, var(--ridge), var(--night) 85%);
+      clip-path: polygon(0 30%, 15% 12%, 26% 21%, 40% 6%, 63% 38%, 80% 26%, 100% 44%, 100% 100%, 0 100%);
+    }
+    #deck-media-comparison .ridge::after {
+      position: absolute;
+      inset: 31% 0 0;
+      background: linear-gradient(170deg, var(--land), var(--night) 86%);
+      clip-path: polygon(0 41%, 22% 14%, 45% 38%, 68% 0, 85% 20%, 100% 7%, 100% 100%, 0 100%);
+      content: "";
+    }
+    #deck-media-comparison .art[data-track="warm"] .ridge {
+      transform: scaleX(-1);
+    }
+    #deck-media-comparison .expand {
+      position: absolute;
+      display: grid;
+      place-items: center;
+      right: 6px;
+      bottom: 6px;
+      width: 29px;
+      height: 29px;
+      border-radius: 7px;
+      background: #101317d9;
+      color: #f1f4f4;
+    }
+    #deck-media-comparison .track { min-width: 0; }
+    #deck-media-comparison .track h2 {
+      margin: 0 0 2px;
+      color: var(--ink);
+      font-size: clamp(22px, 4.4cqw, 32px);
+      line-height: 1.08;
+      font-weight: 650;
+      letter-spacing: -.04em;
+    }
+    #deck-media-comparison .track p {
+      margin: 0;
+      color: var(--soft);
+      font-size: 13px;
+    }
+    #deck-media-comparison .timeline {
+      align-self: center;
+      width: 100%;
+    }
+    #deck-media-comparison .rail {
+      height: 6px;
+      overflow: hidden;
+      border-radius: 99px;
+      background: #343a3f;
+    }
+    #deck-media-comparison .rail span {
+      display: block;
+      width: var(--elapsed, 44%);
+      height: 100%;
+      border-radius: inherit;
+      background: var(--tint);
+      transition: width .22s ease, background-color .22s ease;
+    }
+    #deck-media-comparison .times {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 5px;
+      color: var(--soft);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    #deck-media-comparison .console {
+      display: grid;
+      grid-template-rows: auto 1fr calc(clamp(59px, 12cqw, 91px) + 65px);
+      align-items: center;
+      padding: clamp(12px, 2.5cqw, 21px);
+      border: 1px solid #353a40;
+      border-radius: 18px;
+      background: linear-gradient(165deg, #20252a, #171b20 70%);
+      box-shadow: inset 0 1px #fff1;
+    }
+    #deck-media-comparison .console h3 {
+      margin: 0;
+      color: var(--soft);
+      font-size: 12px;
+      font-weight: 550;
+    }
+    #deck-media-comparison .transport {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: clamp(5px, 2cqw, 19px);
+      padding: 8px 0;
+    }
+    #deck-media-comparison .icon-button,
+    #deck-media-comparison .play,
+    #deck-media-comparison .exit {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 50%;
+      background: transparent;
+    }
+    #deck-media-comparison .icon-button:hover,
+    #deck-media-comparison .exit:hover {
+      background: #ffffff14;
+    }
+    #deck-media-comparison .play {
+      width: clamp(62px, 13cqw, 96px);
+      height: auto;
+      aspect-ratio: 1;
+      border-color: color-mix(in srgb, white 25%, var(--tint));
+      background: var(--tint);
+      color: #10201f;
+      box-shadow: 0 0 29px color-mix(in srgb, var(--tint) var(--halo), transparent);
+      transition: background-color .22s ease, border-color .22s ease, box-shadow .22s ease;
+    }
+    #deck-media-comparison .play:active { transform: scale(.96); }
+    #deck-media-comparison .play > span { display: grid; place-items: center; }
+    #deck-media-comparison .play svg { width: 27px; height: 27px; fill: currentColor; }
+    #deck-media-comparison .play [data-play-start] svg { margin-left: 2px; }
+    #deck-media-comparison .volume {
+      --level: 42%;
+      --angle: -21.6deg;
+      display: grid;
+      justify-items: center;
+      padding: 9px clamp(6px, 2cqw, 15px) 0;
+      border-top: 1px solid #343b41;
+    }
+    #deck-media-comparison .volume-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      color: var(--soft);
+      font-size: 12px;
+    }
+    #deck-media-comparison .volume-heading span {
+      color: var(--ink);
+      font-size: clamp(16px, 3cqw, 21px);
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+    #deck-media-comparison .volume-range {
+      --meter: linear-gradient(to right, var(--tint) 0 var(--level), #3a4147 var(--level) 100%);
+      appearance: none;
+      width: 100%;
+      height: 28px;
+      margin: 0 0 2px;
+      border-radius: 5px;
+      background: transparent;
+    }
+    #deck-media-comparison .volume-range::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 99px;
+      background: var(--meter);
+    }
+    #deck-media-comparison .volume-range::-moz-range-track {
+      height: 6px;
+      border-radius: 99px;
+      background: var(--meter);
+    }
+    #deck-media-comparison .volume-range::-webkit-slider-thumb {
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      margin-top: -3px;
+      border: 1px solid #1a2125;
+      border-radius: 50%;
+      background: var(--tint);
+    }
+    #deck-media-comparison .volume-range::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: 1px solid #1a2125;
+      border-radius: 50%;
+      background: var(--tint);
+    }
+    #deck-media-comparison .dial {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: clamp(59px, 12cqw, 91px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      touch-action: none;
+      user-select: none;
+    }
+    #deck-media-comparison .dial::before {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: repeating-conic-gradient(from -135deg, #879498 0 1.5deg, transparent 1.5deg 22.5deg);
+      mask: conic-gradient(from -136deg, #000 0 273deg, transparent 273deg);
+      opacity: .65;
+      content: "";
+    }
+    #deck-media-comparison .dial-face {
+      position: relative;
+      width: 88%;
+      aspect-ratio: 1;
+      border: 1px solid #515b61;
+      border-radius: inherit;
+      background: radial-gradient(circle at 34% 17%, #41494e, #2e353b 55%, #1e2429 100%);
+      box-shadow: inset 0 0 0 3px #252b31, inset 0 0 0 4px #4b5358, 0 3px 7px #0009;
+      transform: rotate(var(--angle));
+    }
+    #deck-media-comparison .dial-face::after {
+      position: absolute;
+      top: 10%;
+      left: calc(50% - 1.5px);
+      width: 3px;
+      height: 19%;
+      border-radius: 4px;
+      background: var(--tint);
+      box-shadow: 0 0 6px color-mix(in srgb, var(--tint) 40%, transparent);
+      content: "";
+    }
+    #deck-media-comparison .dial:active .dial-face {
+      border-color: var(--tint);
+    }
+    #deck-media-comparison .dots {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      min-height: 7px;
+    }
+    #deck-media-comparison .dots span {
+      width: 4px;
+      height: 4px;
+      border-radius: 99px;
+      background: #7a868b;
+    }
+    #deck-media-comparison .dots .active { width: 15px; background: var(--tint); }
+    #deck-media-comparison .exhibit {
+      grid-row: 1 / -1;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+      align-items: center;
+      padding: 0 0 7px;
+    }
+    #deck-media-comparison .feature { width: min(100%, 300px); border-radius: 17px; }
+    #deck-media-comparison .feature .expand { display: none; }
+    #deck-media-comparison .exhibit-info {
+      display: grid;
+      min-width: 0;
+      justify-items: start;
+      gap: clamp(10px, 2.8cqw, 20px);
+      padding-top: 22px;
+    }
+    #deck-media-comparison .exhibit .track h2 { font-size: clamp(24px, 5.8cqw, 45px); }
+    #deck-media-comparison .exhibit .play { width: 48px; }
+    #deck-media-comparison .exhibit .play svg { width: 19px; height: 19px; }
+    #deck-media-comparison .exit {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      color: var(--soft);
+    }
+    @container (min-width: 640px) {
+      #deck-media-comparison .now .show-cover { width: min(100%, 204px); }
+    }
+    @container (max-width: 480px) {
+      #deck-media-comparison .deck { padding: 12px 10px 9px; min-height: 269px; border-radius: 17px; }
+      #deck-media-comparison .player, #deck-media-comparison .exhibit { gap: 9px; }
+      #deck-media-comparison .now { gap: 6px; }
+      #deck-media-comparison .console { padding: 8px 5px; border-radius: 13px; }
+      #deck-media-comparison .console h3 { margin-left: 3px; }
+      #deck-media-comparison .track h2 { font-size: 20px; }
+      #deck-media-comparison .transport { gap: 1px; }
+      #deck-media-comparison .play { width: clamp(44px, 12cqw, 54px); }
+      #deck-media-comparison .transport .icon-button { flex-shrink: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #deck-media-comparison .play, #deck-media-comparison .rail span { transition: none; }
+    }
+    #deck-media-comparison { container-type: inline-size; }
+    #deck-media-comparison .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: 14px;
+    }
+    #deck-media-comparison .compare-variant {
+      container-type: inline-size;
+      min-width: 0;
+    }
+    #deck-media-comparison .variant-title {
+      margin: 0 0 7px;
+      color: var(--foreground);
+      font-size: 14px;
+      font-weight: 550;
+    }
+    #deck-media-comparison .volume-stepper {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) 44px;
+      align-items: center;
+      justify-items: center;
+      border: 1px solid #343a40;
+      border-radius: 13px;
+      background: #11151a;
+    }
+    #deck-media-comparison .volume-stepper .icon-button { border-radius: 10px; }
+    #deck-media-comparison .stepper-value {
+      display: grid;
+      justify-items: center;
+      gap: 2px;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    #deck-media-comparison .stepper-value small { color: var(--soft); font-size: 11px; }
+    @container (max-width: 680px) {
+      #deck-media-comparison .compare-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+  </style>
+  <div class="compare-grid">
+    <article class="compare-variant" aria-labelledby="media-botoes-title">
+      <h2 class="variant-title" id="media-botoes-title">Volume com − e +</h2>
+      <section class="deck" aria-label="Desk Deck · Mídia">
+        <div class="player" data-panel>
+          <div class="now">
+            <span class="source">Spotify</span>
+            <button type="button" class="show-cover cursor-interaction" data-open aria-label="Abrir modo exposição">
+              <span class="art" role="img" aria-label="Capa de Maré Lunar">
+                <span class="sun"></span><span class="ridge"></span>
+              </span>
+              <span class="expand"><i data-lucide="maximize" aria-hidden="true"></i></span>
+            </button>
+            <div class="track" aria-live="polite">
+              <h2 data-title>Maré Lunar</h2>
+              <p data-artist>Órbita Lenta</p>
+            </div>
+            <div class="timeline">
+              <div class="rail" role="progressbar" aria-label="Progresso da faixa" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><span></span></div>
+              <div class="times"><span data-elapsed>1:42</span><span data-remaining>−2:12</span></div>
+            </div>
+          </div>
+          <section class="console" aria-label="Controles de reprodução">
+            <h3>Controles</h3>
+            <div class="transport">
+              <button type="button" class="icon-button cursor-interaction" data-track-step="-1" aria-label="Faixa anterior"><i data-lucide="skip-back" aria-hidden="true"></i></button>
+              <button type="button" class="play cursor-interaction" data-toggle-play aria-label="Pausar">
+                <span data-play-pause><i data-lucide="pause" aria-hidden="true"></i></span>
+                <span data-play-start hidden><i data-lucide="play" aria-hidden="true"></i></span>
+              </button>
+              <button type="button" class="icon-button cursor-interaction" data-track-step="1" aria-label="Próxima faixa"><i data-lucide="skip-forward" aria-hidden="true"></i></button>
+            </div>
+            <div class="volume-stepper" role="group" aria-label="Volume">
+              <button type="button" class="icon-button cursor-interaction" data-volume-step="-5" aria-label="Diminuir volume"><i data-lucide="minus" aria-hidden="true"></i></button>
+              <span class="stepper-value"><span data-volume aria-live="polite">42%</span><small>Volume</small></span>
+              <button type="button" class="icon-button cursor-interaction" data-volume-step="5" aria-label="Aumentar volume"><i data-lucide="plus" aria-hidden="true"></i></button>
+            </div>
+          </section>
+        </div>
+        <div class="dots" data-dots aria-hidden="true"><span></span><span></span><span class="active"></span><span></span></div>
+        <section class="exhibit" aria-label="Modo exposição" data-exhibit hidden>
+          <button type="button" class="show-cover feature cursor-interaction" data-close aria-label="Voltar ao painel de mídia">
+            <span class="art" role="img" aria-label="Capa de Maré Lunar">
+              <span class="sun"></span><span class="ridge"></span>
+            </span>
+          </button>
+          <div class="exhibit-info">
+            <div class="track">
+              <h2 data-title>Maré Lunar</h2>
+              <p data-artist>Órbita Lenta</p>
+            </div>
+            <div class="timeline">
+              <div class="rail" role="progressbar" aria-label="Progresso da faixa" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><span></span></div>
+              <div class="times"><span data-elapsed>1:42</span><span data-remaining>−2:12</span></div>
+            </div>
+            <button type="button" class="play cursor-interaction" data-toggle-play aria-label="Pausar">
+              <span data-play-pause><i data-lucide="pause" aria-hidden="true"></i></span>
+              <span data-play-start hidden><i data-lucide="play" aria-hidden="true"></i></span>
+            </button>
+          </div>
+          <button type="button" class="exit cursor-interaction" data-close aria-label="Sair do modo exposição"><i data-lucide="minimize" aria-hidden="true"></i></button>
+        </section>
+      </section>
+    </article>
+    <article class="compare-variant" aria-labelledby="media-giratorio-title">
+      <h2 class="variant-title" id="media-giratorio-title">Volume giratório</h2>
+      <section class="deck" aria-label="Desk Deck · Mídia">
+        <div class="player" data-panel>
+          <div class="now">
+            <span class="source">Spotify</span>
+            <button type="button" class="show-cover cursor-interaction" data-open aria-label="Abrir modo exposição">
+              <span class="art" role="img" aria-label="Capa de Maré Lunar">
+                <span class="sun"></span><span class="ridge"></span>
+              </span>
+              <span class="expand"><i data-lucide="maximize" aria-hidden="true"></i></span>
+            </button>
+            <div class="track" aria-live="polite">
+              <h2 data-title>Maré Lunar</h2>
+              <p data-artist>Órbita Lenta</p>
+            </div>
+            <div class="timeline">
+              <div class="rail" role="progressbar" aria-label="Progresso da faixa" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><span></span></div>
+              <div class="times"><span data-elapsed>1:42</span><span data-remaining>−2:12</span></div>
+            </div>
+          </div>
+          <section class="console" aria-label="Controles de reprodução">
+            <h3>Controles</h3>
+            <div class="transport">
+              <button type="button" class="icon-button cursor-interaction" data-track-step="-1" aria-label="Faixa anterior"><i data-lucide="skip-back" aria-hidden="true"></i></button>
+              <button type="button" class="play cursor-interaction" data-toggle-play aria-label="Pausar">
+                <span data-play-pause><i data-lucide="pause" aria-hidden="true"></i></span>
+                <span data-play-start hidden><i data-lucide="play" aria-hidden="true"></i></span>
+              </button>
+              <button type="button" class="icon-button cursor-interaction" data-track-step="1" aria-label="Próxima faixa"><i data-lucide="skip-forward" aria-hidden="true"></i></button>
+            </div>
+            <div class="volume" data-volume-control>
+              <div class="volume-heading">
+                <label for="deck-preview-volume">Volume</label>
+                <span data-volume aria-hidden="true">42%</span>
+              </div>
+              <input type="range" id="deck-preview-volume" class="volume-range cursor-interaction" min="0" max="100" value="42" aria-valuetext="42%">
+              <div class="dial cursor-interaction" data-volume-dial aria-hidden="true">
+                <div class="dial-face"></div>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="dots" data-dots aria-hidden="true"><span></span><span></span><span class="active"></span><span></span></div>
+        <section class="exhibit" aria-label="Modo exposição" data-exhibit hidden>
+          <button type="button" class="show-cover feature cursor-interaction" data-close aria-label="Voltar ao painel de mídia">
+            <span class="art" role="img" aria-label="Capa de Maré Lunar">
+              <span class="sun"></span><span class="ridge"></span>
+            </span>
+          </button>
+          <div class="exhibit-info">
+            <div class="track">
+              <h2 data-title>Maré Lunar</h2>
+              <p data-artist>Órbita Lenta</p>
+            </div>
+            <div class="timeline">
+              <div class="rail" role="progressbar" aria-label="Progresso da faixa" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><span></span></div>
+              <div class="times"><span data-elapsed>1:42</span><span data-remaining>−2:12</span></div>
+            </div>
+            <button type="button" class="play cursor-interaction" data-toggle-play aria-label="Pausar">
+              <span data-play-pause><i data-lucide="pause" aria-hidden="true"></i></span>
+              <span data-play-start hidden><i data-lucide="play" aria-hidden="true"></i></span>
+            </button>
+          </div>
+          <button type="button" class="exit cursor-interaction" data-close aria-label="Sair do modo exposição"><i data-lucide="minimize" aria-hidden="true"></i></button>
+        </section>
+      </section>
+    </article>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('deck-media-comparison');
+      const decks = root.querySelectorAll('.deck');
+      const volumeControl = root.querySelector('[data-volume-control]');
+      const volumeValues = root.querySelectorAll('[data-volume]');
+      const volumeRange = root.querySelector('#deck-preview-volume');
+      const dial = root.querySelector('[data-volume-dial]');
+      const dialSweep = 270;
+      const tracks = [
+        { key: 'cool', title: 'Maré Lunar', artist: 'Órbita Lenta', tint: '#95e4d0', elapsed: 102, duration: 234 },
+        { key: 'warm', title: 'Cidade Âmbar', artist: 'Luzes Baixas', tint: '#ffb593', elapsed: 68, duration: 218 },
+      ];
+      const state = { track: 0, playing: true, volume: 42, halo: 24 };
+      let volumeDrag = null;
+
+      function time(seconds) {
+        return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+      }
+
+      function render() {
+        const track = tracks[state.track];
+        const percent = Math.round(track.elapsed / track.duration * 100);
+        decks.forEach((deck) => {
+          deck.style.setProperty('--tint', track.tint);
+          deck.style.setProperty('--halo', state.halo + '%');
+          deck.style.setProperty('--elapsed', percent + '%');
+        });
+        root.querySelectorAll('.art').forEach((art) => {
+          art.dataset.track = track.key;
+          art.setAttribute('aria-label', 'Capa de ' + track.title);
+        });
+        root.querySelectorAll('[data-title]').forEach((item) => { item.textContent = track.title; });
+        root.querySelectorAll('[data-artist]').forEach((item) => { item.textContent = track.artist; });
+        root.querySelectorAll('[data-elapsed]').forEach((item) => { item.textContent = time(track.elapsed); });
+        root.querySelectorAll('[data-remaining]').forEach((item) => { item.textContent = '−' + time(track.duration - track.elapsed); });
+        root.querySelectorAll('.rail').forEach((item) => item.setAttribute('aria-valuenow', percent));
+        renderVolume();
+        root.querySelectorAll('[data-toggle-play]').forEach((button) => {
+          button.setAttribute('aria-label', state.playing ? 'Pausar' : 'Reproduzir');
+          button.querySelector('[data-play-pause]').hidden = !state.playing;
+          button.querySelector('[data-play-start]').hidden = state.playing;
+        });
+      }
+
+      function renderVolume() {
+        const label = state.volume + '%';
+        volumeValues.forEach((value) => { value.textContent = label; });
+        volumeRange.value = String(state.volume);
+        volumeRange.setAttribute('aria-valuetext', label);
+        volumeControl.style.setProperty('--level', label);
+        volumeControl.style.setProperty('--angle', (state.volume / 100 - .5) * dialSweep + 'deg');
+      }
+
+      function restoreVolume(snapshot) {
+        const saved = snapshot?.privateContent?.deckMediaCompareVolume;
+        if (!volumeDrag && Number.isInteger(saved) && saved >= 0 && saved <= 100) {
+          state.volume = saved;
+          renderVolume();
+        }
+      }
+
+      function saveVolume() {
+        window.openai?.setWidgetState?.({ privateContent: { deckMediaCompareVolume: state.volume } }).catch(() => {});
+      }
+
+      function pointerAngle(event, bounds) {
+        const x = event.clientX - bounds.left - bounds.width / 2;
+        const y = event.clientY - bounds.top - bounds.height / 2;
+        return Math.hypot(x, y) < bounds.width * .14 ? null : Math.atan2(x, -y) * 180 / Math.PI;
+      }
+
+      decks.forEach((deck) => {
+        const panel = deck.querySelector('[data-panel]');
+        const exhibit = deck.querySelector('[data-exhibit]');
+        const dots = deck.querySelector('[data-dots]');
+        const openButton = deck.querySelector('[data-open]');
+        const exitButton = deck.querySelector('.exit');
+        function setExhibit(active) {
+          panel.hidden = active;
+          dots.hidden = active;
+          exhibit.hidden = !active;
+          (active ? exitButton : openButton).focus({ preventScroll: true });
+        }
+
+        openButton.addEventListener('click', () => setExhibit(true));
+        deck.querySelectorAll('[data-close]').forEach((button) => {
+          button.addEventListener('click', () => setExhibit(false));
+        });
+        deck.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && !exhibit.hidden) setExhibit(false);
+        });
+      });
+      root.querySelectorAll('[data-toggle-play]').forEach((button) => {
+        button.addEventListener('click', () => {
+          state.playing = !state.playing;
+          render();
+        });
+      });
+      root.querySelectorAll('[data-track-step]').forEach((button) => {
+        button.addEventListener('click', () => {
+          state.track = (state.track + Number(button.dataset.trackStep) + tracks.length) % tracks.length;
+          render();
+        });
+      });
+      root.querySelectorAll('[data-volume-step]').forEach((button) => {
+        button.addEventListener('click', () => {
+          if (volumeDrag) return;
+          state.volume = Math.max(0, Math.min(100, state.volume + Number(button.dataset.volumeStep)));
+          renderVolume();
+          saveVolume();
+        });
+      });
+      volumeRange.addEventListener('input', () => {
+        if (volumeDrag) {
+          renderVolume();
+          return;
+        }
+        state.volume = volumeRange.valueAsNumber;
+        renderVolume();
+      });
+      volumeRange.addEventListener('change', saveVolume);
+      dial.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0 || volumeDrag) return;
+        const bounds = dial.getBoundingClientRect();
+        volumeDrag = {
+          id: event.pointerId,
+          bounds,
+          angle: pointerAngle(event, bounds),
+          volume: state.volume,
+          initialVolume: state.volume,
+        };
+        dial.setPointerCapture(event.pointerId);
+      });
+      dial.addEventListener('pointermove', (event) => {
+        if (volumeDrag?.id !== event.pointerId) return;
+        const angle = pointerAngle(event, volumeDrag.bounds);
+        if (angle !== null && volumeDrag.angle !== null) {
+          const delta = (angle - volumeDrag.angle + 540) % 360 - 180;
+          volumeDrag.volume = Math.max(0, Math.min(100, volumeDrag.volume + delta * 100 / dialSweep));
+          state.volume = Math.round(volumeDrag.volume);
+          renderVolume();
+        }
+        volumeDrag.angle = angle;
+      });
+      dial.addEventListener('lostpointercapture', (event) => {
+        if (volumeDrag?.id !== event.pointerId) return;
+        const changed = volumeDrag.initialVolume !== state.volume;
+        volumeDrag = null;
+        if (changed) saveVolume();
+      });
+
+      restoreVolume(window.openai?.widgetState);
+      window.addEventListener('openai:set_globals', (event) => restoreVolume(event.detail?.globals?.widgetState));
+      render();
+
+    })();
+  </script>
+</div>

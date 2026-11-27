@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <script>
+    if (location.protocol === 'file:') {
+      location.replace('http://localhost:3000/');
+    }
+  </script>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png">
+  <title>Desk Deck</title>
+  <link rel="stylesheet" href="/css/style.css?v=86">
+</head>
+<body>
+  <noscript>Abra o <a href="http://localhost:3000/">Desk Deck pelo servidor local</a> com JavaScript ativado.</noscript>
+  <main id="app">
+    <div id="pages"></div>
+    <nav id="dots" aria-label="Páginas do Desk Deck"></nav>
+    <p id="connection-notice" role="status"></p>
+  </main>
+  <aside class="rotate-notice">
+    <div>
+      <svg viewBox="0 0 32 32" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="4" y="14" width="24" height="13" rx="3"/>
+        <path d="M7 10a10 10 0 0 1 17-3m0-4v5h-5"/>
+      </svg>
+      <h1>Gire o celular</h1>
+      <p>Use o Desk Deck com a tela deitada.</p>
+    </div>
+  </aside>
+  <dialog id="app-monitor" aria-labelledby="app-monitor-title">
+    <form method="dialog">
+      <h2 id="app-monitor-title"></h2>
+      <button value="primary">Monitor principal</button>
+      <button value="secondary">Monitor secundário</button>
+      <button value="cancel" autofocus>Cancelar</button>
+    </form>
+  </dialog>
+  <dialog id="media-picker" class="deck-picker" aria-labelledby="media-picker-title">
+    <h2 id="media-picker-title">Fonte de mídia</h2>
+    <div class="deck-picker-options"></div>
+    <form method="dialog"><button type="submit">Fechar</button></form>
+  </dialog>
+  <dialog id="page-picker" class="deck-picker" aria-labelledby="page-picker-title">
+    <h2 id="page-picker-title">Abas do Desk Deck</h2>
+    <div class="deck-picker-options"></div>
+    <form method="dialog"><button type="submit">Fechar</button></form>
+  </dialog>
+  <script type="module" src="/js/app.js?v=86"></script>
+  <script type="module" src="/js/pwa.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Dependencias e saida de build
+/node_modules/
+/dist/
+/.editor-test-*/
+
+# Dados locais e copias de seguranca
+/backups/
+/data/
+/logs/
+/Spotify/
+/config.json
+*.local.json
+*.local.json.*.tmp
+*.log
+.env
+.env.*
+!.env.example
+
+# Chaves de assinatura do Android
+*.jks
+*.keystore
+*.p12

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d10">
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/css/editor.css?v=83">
+  <title>Editor de layout · DeskDeck</title>
+</head>
+<body>
+  <header class="top">
+    <div><a href="/">DeskDeck</a><h1>Editor de layout</h1></div>
+    <div class="toolbar">
+      <button id="undo" disabled>Desfazer último salvamento</button>
+      <button id="export-layout" type="button">Exportar layout</button>
+      <button id="import-layout" type="button">Importar layout</button>
+      <input id="layout-file" type="file" accept=".json,application/json" hidden>
+      <button id="reset" disabled>Restaurar padrão</button>
+      <button id="save" class="primary" disabled>Salvar layout</button>
+    </div>
+  </header>
+  <p id="feedback" role="status">Carregando layout…</p>
+  <p id="usb-diagnostic" class="preview-note">Verificando conexão USB…</p>
+  <main id="editor" data-mode="preview" hidden>
+    <aside class="panel">
+      <div class="heading"><h2>Abas</h2><button id="add-tab">Nova aba</button></div>
+      <button id="add-profile" type="button" aria-haspopup="dialog">Perfis prontos</button>
+      <ol id="tabs"></ol>
+    </aside>
+    <section class="panel workspace" aria-labelledby="selected-tab-title">
+      <header class="heading workspace-header">
+        <h2 id="selected-tab-title"></h2>
+        <div class="mode-controls" role="group" aria-label="Modo da aba selecionada">
+          <button id="preview-mode" type="button" aria-pressed="true" aria-controls="preview-panel">Pré-visualizar</button>
+          <button id="edit-mode" type="button" aria-pressed="false" aria-controls="edit-panel">Editar</button>
+        </div>
+      </header>
+      <section id="edit-panel" aria-label="Editar widgets" hidden>
+        <div class="fields">
+          <label>Nome da aba<input id="title" maxlength="32"></label>
+          <button id="remove-tab">Remover aba</button>
+          <button id="uniform-widgets" type="button">Uniformizar widgets</button>
+          <button id="remove-widget" type="button" disabled>Remover widget</button>
+        </div>
+        <div class="edit-device">
+          <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
+          <div class="edit-device-nav" aria-hidden="true">•••</div>
+        </div>
+        <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
+        <details class="panel audio-output-settings" hidden>
+          <summary>Configurar saídas de áudio</summary>
+          <form id="audio-output-form" class="fields">
+            <label>Saída 1<select name="first" required disabled></select></label>
+            <label>Saída 2<select name="second" required disabled></select></label>
+            <button type="button" id="refresh-audio-outputs">Atualizar saídas</button>
+            <button type="submit" class="primary" disabled>Salvar saídas</button>
+          </form>
+          <p id="audio-output-status" class="preview-note" role="status"></p>
+        </details>
+        <div class="widget-panels">
+          <section aria-labelledby="catalog-title">
+            <div class="heading">
+              <h2 id="catalog-title">Adicionar um widget</h2>
+              <input id="catalog-search" type="search" aria-label="Pesquisar widgets" autocomplete="off">
+            </div>
+            <p id="catalog-status" class="catalog-status" role="status"></p>
+            <ul id="catalog-list" aria-label="Catálogo de widgets"></ul>
+          </section>
+          <section aria-labelledby="cards-title">
+            <h2 id="cards-title">Widgets na aba</h2>
+            <ol id="cards"></ol>
+          </section>
+        </div>
+      </section>
+      <section id="preview-panel" aria-label="Prévia no celular">
+        <div class="heading">
+          <h2>Prévia no celular</h2>
+          <label>Orientação<select id="orientation"><option value="landscape">Paisagem</option><option value="portrait">Retrato</option></select></label>
+        </div>
+        <div id="preview">
+          <div id="device-screen">
+            <iframe id="device-preview" title="Prévia do painel no celular" src="/?preview=editor"></iframe>
+          </div>
+        </div>
+        <p class="preview-note">Dados simulados. Alterações aparecem aqui antes de salvar.</p>
+      </section>
+    </section>
+  </main>
+  <dialog id="layout-profiles" class="panel" aria-labelledby="layout-profiles-title">
+    <h2 id="layout-profiles-title">Adicionar uma aba pronta</h2>
+    <form method="dialog">
+      <button value="jogo"><strong>Jogo</strong><small>Microfone, replay, mídia e baterias.</small></button>
+      <button value="filme"><strong>Filme</strong><small>Reprodução, volume, saída de áudio e luz noturna.</small></button>
+      <button value="cancel">Cancelar</button>
+    </form>
+  </dialog>
+  <script type="module" src="/js/editor.js?v=83"></script>
+</body>
+</html>

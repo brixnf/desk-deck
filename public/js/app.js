@@ -1,0 +1,875 @@
+import { DEFAULT_LAYOUT, resolveLayout } from './layout.js';
+import { spotifyPlaylists } from './spotify.js';
+import { historyChart } from './history.js';
+import { weather } from './weather.js';
+import { shortcutIcon } from './shortcut-icons.js';
+import { mountCodexLimits } from './codex-limits.js';
+import { mountVolumeControl } from './volume-control.js';
+import { coverAccent } from './media-accent.js';
+
+const previewMode = new URLSearchParams(location.search).get('preview') === 'editor' && window.parent !== window;
+if (previewMode) document.body.classList.add('layout-preview');
+let bus = new EventTarget();
+let previewRender;
+const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
+let ws;
+let nextRequestId = 0;
+let lastPcReply;
+let mediaSnapshot;
+let selectedMedia;
+
+function send(msg) {
+  if (ws?.readyState !== 1) return false;
+  ws.send(JSON.stringify(msg));
+  return true;
+}
+
+function connect() {
+  const socket = new WebSocket(`ws://${location.host}`);
+  ws = socket;
+  let lastMessage = Date.now();
+  function disconnect() {
+    if (ws !== socket) return;
+    ws = undefined;
+    clearInterval(watchdog);
+    socket.close();
+    mediaSnapshot = selectedMedia = undefined;
+    if (mediaPicker.open) mediaPicker.close();
+    emit('status', 'offline');
+    setTimeout(connect, 1500);
+  }
+  const watchdog = setInterval(() => {
+    if (Date.now() - lastMessage > 8000) disconnect();
+  }, 2500);
+  socket.onopen = () => {
+    if (ws !== socket) return;
+    lastMessage = Date.now();
+    emit('status', 'online');
+  };
+  socket.onclose = disconnect;
+  socket.onmessage = (e) => {
+    if (ws !== socket) return;
+    lastMessage = Date.now();
+    const m = JSON.parse(e.data);
+    lastPcReply = Date.now();
+    if (m.type === 'data' && m.source === 'media') {
+      mediaSnapshot = m.payload;
+      publishMedia();
+    } else emit(m.type, m);
+  };
+}
+
+// Lê um valor aninhado: get({ram:{percent:40}}, 'ram.percent') -> 40
+const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+
+// Nome amigável do app que está tocando
+function appName(id = '') {
+  const s = id.toLowerCase();
+  if (s.includes('spotify')) return 'Spotify';
+  if (s.includes('chrome')) return 'Chrome';
+  if (s.includes('msedge')) return 'Edge';
+  if (s.includes('firefox')) return 'Firefox';
+  if (s.includes('vlc')) return 'VLC';
+  return id.split(/[!_.]/)[0] || 'Mídia';
+}
+
+const mediaPicker = document.getElementById('media-picker');
+
+function publishMedia() {
+  const sessions = mediaSnapshot.sessions ?? [];
+  const session = sessions.find(({ sessionId }) => sessionId === selectedMedia);
+  if (!session) selectedMedia = undefined;
+  if (sessions.length < 2 && mediaPicker.open) mediaPicker.close();
+  emit('data', { source: 'media', payload: { ...(session ?? mediaSnapshot), sessions } });
+}
+
+function showMediaPicker() {
+  const sessions = mediaSnapshot?.sessions;
+  if (!sessions || sessions.length < 2 || mediaPicker.open) return;
+  const options = mediaPicker.querySelector('.deck-picker-options');
+  const entries = [{ title: 'Automático' }, ...sessions];
+  options.replaceChildren(...entries.map(({ sessionId, app, title }) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.setAttribute('aria-pressed', String(sessionId === selectedMedia));
+    option.textContent = sessionId === undefined ? title : appName(app);
+    if (sessionId !== undefined && title) {
+      const description = document.createElement('small');
+      description.textContent = title;
+      option.append(description);
+    }
+    option.addEventListener('click', () => {
+      if (!mediaSnapshot) return;
+      selectedMedia = sessionId;
+      mediaPicker.close();
+      publishMedia();
+    });
+    return option;
+  }));
+  mediaPicker.showModal();
+  options.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+}
+
+function formatMediaTime(seconds) {
+  const total = Math.floor(seconds);
+  const minutes = Math.floor(total / 60);
+  const rest = String(total % 60).padStart(2, '0');
+  if (minutes < 60) return `${minutes}:${rest}`;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${rest}`;
+}
+
+function volumeWidget(cfg, el) {
+  mountVolumeControl(el, {
+    bus, source: cfg.source, preview: previewMode, rotary: cfg.type === 'volumeDial',
+    requestVolume(level) {
+      const requestId = ++nextRequestId;
+      if (send({ type: 'action', id: 'media-volume-set', params: { level }, requestId })) return requestId;
+    },
+  });
+}
+
+// Registro de tipos de widget: para criar um novo, basta adicionar uma função aqui
+const widgets = {
+  spotifyPlaylists,
+  volumeSlider: volumeWidget,
+  volumeDial: volumeWidget,
+  quickTimer(cfg, card) {
+    card.innerHTML = '<h2>Timer rápido</h2><div class="big" role="timer">00:00</div><div class="timer-controls"><button type="button" data-minutes="5">5 min</button><button type="button" data-minutes="15">15 min</button><button type="button" data-minutes="30">30 min</button><button type="button">Cancelar</button></div><p class="small" role="status"></p>';
+    const display = card.querySelector('[role="timer"]');
+    const status = card.querySelector('[role="status"]');
+    const key = `deskdeck.timer.${card.closest('.page')?.dataset.id ?? cfg.timerPage}.${cfg.position.row}.${cfg.position.column}`;
+    if (previewMode) { display.textContent = '05:00'; return; }
+    let end = 0;
+    let timeout;
+    try { end = Number(localStorage.getItem(key)) || 0; } catch {}
+    function draw() {
+      clearTimeout(timeout);
+      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      display.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+      if (seconds) timeout = setTimeout(draw, 250);
+      else if (end) status.textContent = 'Tempo encerrado';
+    }
+    card.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
+      end = button.dataset.minutes ? Date.now() + Number(button.dataset.minutes) * 60_000 : 0;
+      try { localStorage.setItem(key, String(end)); } catch {}
+      status.textContent = '';
+      draw();
+    }));
+    draw();
+  },
+  codexLimits(cfg, el) { mountCodexLimits(el, previewMode); },
+  batteries(cfg, el) {
+    el.innerHTML = '<h2>Baterias</h2><p class="small battery-empty">Aguardando leituras…</p><ul class="battery-devices" hidden></ul>';
+    const empty = el.querySelector('.battery-empty');
+    const list = el.querySelector('.battery-devices');
+    const render = (devices, message = 'Nenhum periférico enviou a bateria.') => {
+      empty.hidden = devices.length > 0;
+      empty.textContent = message;
+      list.hidden = devices.length === 0;
+      list.replaceChildren(...devices.map((device) => {
+        const item = document.createElement('li');
+        const icon = device.kind === 'mouse' ? 'mouse' : 'controller';
+        const hasPercent = Number.isFinite(device.percent);
+        const low = !device.charging && ((hasPercent && device.percent <= 20) || ['Baixa', 'Vazia'].includes(device.level));
+        const warning = low ? `<span role="img" aria-label="Bateria baixa">${shortcutIcon('batteryLow', 'battery-low-icon')}</span>` : '';
+        item.innerHTML = `${shortcutIcon(icon, 'battery-device-icon')}<span class="battery-device-name"></span><span class="battery-reading">${warning}<strong></strong></span>`;
+        item.querySelector('.battery-device-name').textContent = device.name;
+        item.querySelector('strong').textContent = device.charging ? 'Carregando' :
+          hasPercent ? `${device.percent}%` : device.level;
+        item.toggleAttribute('data-low', low);
+        return item;
+      }));
+    };
+    bus.addEventListener('data', ({ detail }) => {
+      if (detail.source === cfg.source) render(detail.payload.devices);
+    });
+    bus.addEventListener('status', ({ detail }) => {
+      if (detail === 'offline') render([], 'PC desconectado.');
+    });
+  },
+  clock(cfg, el) {
+    el.innerHTML = '<p class="connection offline">PC desconectado</p><div class="clock-face"><div class="big">--:--</div><span class="clock-seconds"></span></div><p class="small clock-date"></p><div class="clock-weather"></div>';
+    const big = el.querySelector('.big');
+    const seconds = el.querySelector('.clock-seconds');
+    weather(el.querySelector('.clock-weather'), previewMode);
+    const connection = el.querySelector('.connection');
+    let hostname = '';
+    const date = el.querySelector('.clock-date');
+    const format = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
+    bus.addEventListener('status', (e) => {
+      connection.className = `connection ${e.detail}`;
+      connection.textContent = e.detail === 'online' ? (hostname ? `PC - ${hostname}` : 'PC conectado') : 'PC desconectado';
+      if (e.detail === 'offline' && lastPcReply) connection.textContent += ' · Última resposta ' + new Date(lastPcReply).toLocaleTimeString('pt-BR');
+    });
+    bus.addEventListener('data', (e) => {
+      if (e.detail.source !== cfg.source) return;
+      if (e.detail.payload.hostname && hostname !== e.detail.payload.hostname) {
+        hostname = e.detail.payload.hostname;
+        connection.textContent = `PC - ${hostname}`;
+      }
+      big.textContent = e.detail.payload.time.slice(0, 5);
+      seconds.textContent = e.detail.payload.time.slice(6, 8);
+      date.textContent = format.format(new Date());
+    });
+  },
+  meter(cfg, el) {
+    el.dataset.metric = cfg.value;
+    el.innerHTML = `<div class="meter-heading"><h2>${cfg.label}</h2>${cfg.technology ? '<span class="meter-technology small" hidden></span>' : ''}</div>
+      <div class="meter-reading"><div class="big"><span class="meter-value">—</span><span class="meter-unit" hidden>${cfg.unit ?? '%'}</span></div>${cfg.temperature ? '<span class="meter-temperature" title="Temperatura indisponível">— °C</span>' : ''}</div>
+      ${cfg.hardware ? '<div class="meter-hardware small" hidden></div>' : ''}
+      <div class="meter-detail small" hidden></div>`;
+    if (cfg.display === 'bar') {
+      el.insertAdjacentHTML('beforeend', '<div class="bar"><div class="fill"></div></div>');
+    } else {
+      el.insertAdjacentHTML('beforeend', `<canvas class="history-chart" aria-label="Histórico de 60 segundos de ${cfg.label}"></canvas>`);
+    }
+    const fill = el.querySelector('.fill');
+    const value = el.querySelector('.meter-value');
+    const unit = el.querySelector('.meter-unit');
+    const sample = fill ? null : historyChart(el.querySelector('canvas'), { dynamicScale: cfg.dynamicScale, signal: previewRender?.signal });
+    const small = el.querySelector('.meter-detail');
+    const hardware = el.querySelector('.meter-hardware');
+    const technology = el.querySelector('.meter-technology');
+    const temperature = el.querySelector('.meter-temperature');
+    bus.addEventListener('data', (e) => {
+      if (e.detail.source !== cfg.source) return;
+      const p = e.detail.payload;
+      const v = get(p, cfg.value);
+      const reading = cfg.reading ? get(p, cfg.reading) : v;
+      value.textContent = Number.isFinite(reading) ? reading.toLocaleString('pt-BR') : '—';
+      unit.hidden = !Number.isFinite(reading);
+      if (hardware) {
+        const model = get(p, cfg.hardware);
+        hardware.hidden = !model;
+        hardware.title = model ?? '';
+        hardware.textContent = model?.replace(/\((R|TM)\)/gi, '').replace(/^\d+(st|nd|rd|th) Gen\s+|\s+@.*$/gi, '') ?? '';
+      }
+      if (technology) {
+        const type = get(p, cfg.technology);
+        technology.hidden = !type;
+        technology.textContent = type ?? '';
+      }
+      if (temperature) {
+        const celsius = p[cfg.temperature];
+        temperature.textContent = Number.isFinite(celsius) ? `${Math.round(celsius)} °C` : '— °C';
+        temperature.title = Number.isFinite(celsius) ? `Temperatura da ${cfg.label}` : 'Temperatura indisponível';
+      }
+      if (fill) fill.style.width = `${v ?? 0}%`;
+      sample?.(v);
+      if (cfg.detail) {
+        const detail = cfg.detail.replace(/\{([\w.]+)\}/g, (_, k) => {
+          const field = get(p, k);
+          return typeof field === 'number' ? field.toLocaleString('pt-BR') : field ?? '—';
+        });
+        small.hidden = detail.includes('—');
+        small.textContent = detail;
+      }
+    });
+  },
+  storage(cfg, el) {
+    el.innerHTML = '<div class="meter-heading"><h2>Espaço em disco</h2></div><div class="storage-volumes">—</div>';
+    const list = el.querySelector('.storage-volumes');
+    const format = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+    let lastSnapshot;
+    bus.addEventListener('data', (e) => {
+      if (e.detail.source !== cfg.source) return;
+      const volumes = e.detail.payload.volumes ?? [];
+      const snapshot = JSON.stringify(volumes);
+      if (snapshot === lastSnapshot) return;
+      lastSnapshot = snapshot;
+      list.replaceChildren(...volumes.map(({ drive, freeGB, totalGB }) => {
+        const row = document.createElement('p');
+        row.textContent = `${drive}  ${format.format(freeGB)} GB livres de ${format.format(totalGB)} GB`;
+        return row;
+      }));
+      if (!volumes.length) list.textContent = '—';
+    });
+  },
+  network(cfg, el) {
+    el.innerHTML = '<div class="meter-heading"><h2>Rede</h2></div><div class="meter-reading network-rates"><p aria-label="Download">↓ <span>—</span><small class="meter-unit"></small></p><p aria-label="Upload">↑ <span>—</span><small class="meter-unit"></small></p></div><canvas class="history-chart" aria-label="Histórico de 60 segundos: download em linha contínua e upload em linha tracejada"></canvas>';
+    const sample = historyChart(el.querySelector('canvas'), { dynamicScale: true, signal: previewRender?.signal });
+    const [down, up] = el.querySelectorAll('.network-rates span');
+    const [downUnit, upUnit] = el.querySelectorAll('.network-rates .meter-unit');
+    const format = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+    function renderRate(rate, value, unit) {
+      if (!Number.isFinite(rate)) {
+        value.textContent = '—';
+        unit.textContent = '';
+        return;
+      }
+      const scale = rate >= 1000 ? 1000 : rate >= 1 ? 1 : 0.001;
+      value.textContent = format.format(rate / scale);
+      unit.textContent = scale === 1000 ? 'Gb/s' : scale === 1 ? 'Mb/s' : 'kb/s';
+    }
+    bus.addEventListener('data', (e) => {
+      if (e.detail.source !== cfg.source) return;
+      const network = e.detail.payload.network;
+      sample(network?.down, network?.up);
+      renderRate(network?.down, down, downUnit);
+      renderRate(network?.up, up, upUnit);
+    });
+  },
+  button(cfg, el) {
+    el.classList.add('btn');
+    if (cfg.icon) el.dataset.mediaControl = cfg.params.key;
+    if (cfg.logo) el.dataset.app = cfg.params.app;
+    if (cfg.shortcutIcon) el.dataset.shortcutIcon = cfg.shortcutIcon;
+    el.innerHTML = `
+      ${cfg.icon ? `<span class="media-icon" aria-hidden="true">${shortcutIcon(cfg.icon, 'media-glyph')}</span>` : ''}
+      ${cfg.logo ? `<img class="app-logo" src="${cfg.logo}" alt="">` : ''}
+      ${cfg.shortcutIcon ? shortcutIcon(cfg.shortcutIcon) : ''}
+      <span class="btn-label"></span>
+      <span class="small">${cfg.hint ?? (cfg.icon || cfg.logo || cfg.shortcutIcon ? '' : 'toque para usar')}</span>`;
+    el.querySelector('.btn-label').textContent = cfg.label;
+    const small = el.querySelector('.small');
+    if (cfg.action === 'media' && cfg.params.key === 'playpause') {
+      const icon = el.querySelector('.media-icon');
+      const label = el.querySelector('.btn-label');
+      bus.addEventListener('data', ({ detail }) => {
+        if (detail.source !== 'media') return;
+        const playing = detail.payload.status === 'Playing';
+        const nextLabel = playing ? 'Pausar' : 'Reproduzir';
+        if (label.textContent === nextLabel) return;
+        icon.innerHTML = shortcutIcon(playing ? 'pause' : 'play', 'media-glyph');
+        label.textContent = nextLabel;
+      });
+    }
+    if (cfg.muteSource) {
+      bus.addEventListener('data', ({ detail }) => {
+        if (detail.source !== 'audio') return;
+        const muted = detail.payload[cfg.muteSource];
+        if (typeof muted === 'boolean') {
+          el.dataset.muted = String(muted);
+          el.setAttribute('aria-pressed', String(muted));
+        } else {
+          delete el.dataset.muted;
+          el.removeAttribute('aria-pressed');
+        }
+      });
+    }
+    if (cfg.action === 'night-light') {
+      const showNightLight = (enabled) => {
+        if (typeof enabled === 'boolean') {
+          el.dataset.nightLight = enabled ? 'on' : 'off';
+          el.setAttribute('aria-pressed', String(enabled));
+        } else {
+          delete el.dataset.nightLight;
+          el.removeAttribute('aria-pressed');
+        }
+      };
+      bus.addEventListener('data', ({ detail }) => {
+        if (detail.source === 'night-light') showNightLight(detail.payload.enabled);
+      });
+      bus.addEventListener('status', ({ detail }) => {
+        if (detail === 'offline') showNightLight(null);
+      });
+    }
+    if (previewMode) return;
+    let waitingFor;
+    let feedbackTimer;
+    let messageTimer;
+    const idleHint = small.textContent;
+    const hasVisualFeedback = Boolean(cfg.logo || cfg.shortcutIcon || cfg.icon);
+    function feedback(ok, message) {
+      small.textContent = message;
+      if (el.closest('.page')?.dataset.id === 'acoes') {
+        clearTimeout(messageTimer);
+        messageTimer = setTimeout(() => { small.textContent = idleHint; }, ok ? 3000 : 5000);
+      }
+      if (!hasVisualFeedback) return;
+      clearTimeout(feedbackTimer);
+      el.dataset.feedback = ok ? 'success' : 'error';
+      feedbackTimer = setTimeout(() => { delete el.dataset.feedback; }, ok ? 650 : 1100);
+    }
+    function runAction(params) {
+      const requestId = ++nextRequestId;
+      waitingFor = requestId;
+      if (!send({ type: 'action', id: cfg.action, params, requestId })) {
+        waitingFor = undefined;
+        feedback(false, 'PC desconectado');
+        return;
+      }
+      navigator.vibrate?.(15);
+    }
+    el.addEventListener('click', () => {
+      if (cfg.monitor !== 'ask') {
+        const params = { ...cfg.params };
+        if (cfg.monitor) params.monitor = cfg.monitor;
+        if (cfg.action === 'media' && selectedMedia !== undefined) params.sessionId = selectedMedia;
+        runAction(params);
+        return;
+      }
+      const dialog = document.getElementById('app-monitor');
+      dialog.querySelector('h2').textContent = 'Em qual monitor abrir ' + cfg.label + '?';
+      dialog.returnValue = '';
+      dialog.addEventListener('close', () => {
+        const monitor = dialog.returnValue;
+        if (monitor === 'primary' || monitor === 'secondary') runAction({ ...cfg.params, monitor });
+      }, { once: true });
+      dialog.showModal();
+    });
+    bus.addEventListener('status', ({ detail }) => {
+      if (detail === 'offline' && waitingFor !== undefined) {
+        waitingFor = undefined;
+        feedback(false, 'Conexão interrompida');
+      }
+    });
+    bus.addEventListener('action_result', ({ detail }) => {
+      if (detail.id !== cfg.action) return;
+      if (waitingFor !== undefined && detail.requestId === waitingFor) {
+        waitingFor = undefined;
+        feedback(detail.ok, detail.message);
+      } else if (cfg.action === 'media-volume' && detail.ok && waitingFor === undefined) {
+        small.textContent = detail.message;
+      }
+    });
+  },
+  status(cfg, el) {
+    el.innerHTML = '<h2>Conexão</h2><div class="big offline">offline</div>';
+    const big = el.querySelector('.big');
+    bus.addEventListener('status', (e) => {
+      big.textContent = e.detail;
+      big.className = `big ${e.detail}`;
+    });
+  },
+  nowplaying(cfg, el, playConfig) {
+    el.classList.add('wide', 'np');
+    el.innerHTML = `
+      <div class="np-art" data-placeholder>
+        <img alt="" hidden>
+        <svg class="np-note" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+          <circle cx="24" cy="24" r="19" opacity=".22"/>
+          <path d="M12 24v0m4-4v8m4-13v18m4-23v28m4-19v10m4-13v16m4-8v0"/>
+        </svg>
+      </div>
+      <div class="np-info">
+        <h2>Tocando agora</h2>
+        <div class="np-title">Nada tocando</div>
+        <div class="np-artist" hidden></div>
+        <div class="bar" hidden><div class="fill"></div></div>
+        <div class="np-times" role="group" aria-label="Tempo decorrido e tempo restante" hidden>
+          <span title="Tempo decorrido"></span><span title="Tempo restante"></span>
+        </div>
+      </div>`;
+    const q = (s) => el.querySelector(s);
+    const img = q('img'), note = q('.np-note'), head = q('h2'), art = q('.np-art');
+    const title = q('.np-title'), artist = q('.np-artist'), fill = q('.fill');
+    const times = q('.np-times');
+    const [elapsedTime, remainingTime] = times.children;
+    const page = () => el.closest('.page');
+    const sourcePicker = document.createElement('button');
+    sourcePicker.type = 'button';
+    sourcePicker.className = 'np-source-picker';
+    sourcePicker.setAttribute('aria-haspopup', 'dialog');
+    sourcePicker.setAttribute('aria-controls', 'media-picker');
+    sourcePicker.hidden = true;
+    sourcePicker.innerHTML = '<span></span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+    sourcePicker.addEventListener('click', showMediaPicker);
+    const sourceName = sourcePicker.querySelector('span');
+    if (playConfig) {
+      head.classList.add('np-source');
+      sourcePicker.classList.add('np-source');
+      el.prepend(head);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'np-exhibit-toggle';
+      toggle.setAttribute('aria-label', 'Abrir modo exposição');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path data-exhibit-open d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>
+        <path data-exhibit-close d="m6 6 12 12M18 6 6 18" hidden/>
+      </svg>`;
+      const openIcon = toggle.querySelector('[data-exhibit-open]');
+      const closeIcon = toggle.querySelector('[data-exhibit-close]');
+      head.after(toggle);
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'np-exhibit-play';
+      widgets.button(playConfig, play);
+      times.after(play);
+      function setExhibit(active) {
+        page().toggleAttribute('data-media-exhibit', active);
+        toggle.setAttribute('aria-expanded', String(active));
+        toggle.setAttribute('aria-label', active ? 'Sair do modo exposição' : 'Abrir modo exposição');
+        openIcon.toggleAttribute('hidden', active);
+        closeIcon.toggleAttribute('hidden', !active);
+      }
+      toggle.addEventListener('click', () => setExhibit(!page().hasAttribute('data-media-exhibit')));
+      el.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && page().hasAttribute('data-media-exhibit')) {
+          setExhibit(false);
+          toggle.focus({ preventScroll: true });
+        }
+      });
+    }
+    head.after(sourcePicker);
+    let state = null, stamp = 0, shownArt = -1, retryArtAt = 0;
+    const clearArt = () => {
+      img.hidden = true;
+      note.removeAttribute('hidden');
+      art.dataset.placeholder = '';
+      el.style.removeProperty('--media-art');
+    };
+    img.addEventListener('load', () => {
+      if (!img.hidden) {
+        note.setAttribute('hidden', '');
+        delete art.dataset.placeholder;
+        el.style.setProperty('--media-art', `url("${img.src}")`);
+        if (playConfig) {
+          const accent = coverAccent(img);
+          if (accent) page().style.setProperty('--cover-accent', accent);
+          else page().style.removeProperty('--cover-accent');
+          if (!reduceMotion.matches) img.animate([{ opacity: .42 }, { opacity: 1 }], { duration: 240 });
+        }
+      }
+    });
+    img.addEventListener('error', () => {
+      clearArt();
+      if (playConfig) page().style.removeProperty('--cover-accent');
+      retryArtAt = Date.now() + 4000;
+    });
+
+    // Barra de progresso: avança sozinha entre uma leitura e outra
+    const drawBar = () => {
+      const hasDuration = state?.status !== 'none' && Number.isFinite(state?.duration) &&
+        state.duration > 0 && Number.isFinite(state.position);
+      times.hidden = !hasDuration;
+      fill.parentElement.hidden = !hasDuration;
+      if (!hasDuration) { fill.style.width = '0%'; return; }
+      const elapsed = state.status === 'Playing' ? (Date.now() - stamp) / 1000 : 0;
+      const pos = Math.max(0, Math.min(state.duration, state.position + elapsed));
+      fill.style.width = `${(pos / state.duration) * 100}%`;
+      elapsedTime.textContent = formatMediaTime(pos);
+      remainingTime.textContent = `−${formatMediaTime(Math.ceil(state.duration - pos))}`;
+    };
+
+    bus.addEventListener('data', (e) => {
+      if (e.detail.source !== cfg.source) return;
+      const incoming = e.detail.payload;
+      if (!incoming.sampledAt || incoming.sampledAt !== state?.sampledAt) stamp = Date.now();
+      state = incoming;
+      const label = state.status === 'none' ? '' : appName(state.app);
+      page().dataset.mediaSource = label.toLowerCase();
+
+      if (state.status === 'none') {
+        head.textContent = 'Tocando agora';
+        title.textContent = 'Nada tocando';
+        artist.hidden = true;
+      } else {
+        head.textContent = state.status === 'Playing' ? label : `${label} · pausado`;
+        title.textContent = state.title || 'Sem título';
+        artist.textContent = [state.artist, state.album].filter(Boolean).join(' · ');
+        artist.hidden = !artist.textContent;
+      }
+      const canChooseSource = !previewMode && (state.sessions?.length ?? 0) > 1;
+      head.hidden = canChooseSource;
+      sourcePicker.hidden = !canChooseSource;
+      sourceName.textContent = head.textContent;
+      sourcePicker.setAttribute('aria-label', `Escolher fonte de mídia. ${head.textContent}`);
+      if (!label || !state.hasArt) {
+        clearArt();
+        if (playConfig) page().style.removeProperty('--cover-accent');
+        shownArt = -1;
+        retryArtAt = 0;
+      } else if (state.artVersion !== shownArt || (retryArtAt && Date.now() >= retryArtAt)) {
+        clearArt();
+        img.hidden = false;
+        img.src = `/api/media/art?v=${state.artVersion}&t=${Date.now()}`;
+        shownArt = state.artVersion;
+        retryArtAt = 0;
+      }
+      drawBar();
+    });
+    if (!previewMode) setInterval(drawBar, 500);
+  },
+};
+
+// ---------- Páginas com swipe ----------
+const pagesEl = document.getElementById('pages');
+const dotsEl = document.getElementById('dots');
+const pagePicker = document.getElementById('page-picker');
+let current = 0;
+let activePages = resolveLayout(DEFAULT_LAYOUT);
+let layoutRevision;
+const playlistActivators = new Map();
+const startUrl = new URL(location.href);
+let spotifyResult = startUrl.searchParams.get('spotify');
+if (spotifyResult) {
+  startUrl.searchParams.delete('spotify');
+  history.replaceState(null, '', startUrl);
+}
+
+function renderPages() {
+  activePages.forEach((page, i) => {
+    const pageEl = document.createElement('div');
+    pageEl.className = 'page';
+    pageEl.dataset.id = page.id;
+    if (page.preset) pageEl.dataset.preset = '';
+    if (page.playlistBelow) pageEl.dataset.playlistBelow = '';
+    pageEl.style.setProperty('--screen-rows', page.screenRows);
+    pageEl.setAttribute('aria-label', page.title);
+    pageEl.setAttribute('role', 'region');
+    pageEl.style.setProperty('--columns', page.cols);
+    const playConfig = page.id === 'midia' && page.preset
+      ? page.widgets.find((widget) => widget.action === 'media' && widget.params.key === 'playpause')
+      : undefined;
+    let mediaConsole;
+    let transport;
+    if (playConfig) {
+      pageEl.dataset.mediaDeck = '';
+      mediaConsole = document.createElement('section');
+      mediaConsole.className = 'card media-console';
+      mediaConsole.setAttribute('aria-label', 'Controles de mídia');
+      mediaConsole.innerHTML = '<h2>Controles</h2><div class="media-transport"></div>';
+      transport = mediaConsole.lastElementChild;
+    }
+    for (const cfg of page.widgets) {
+      const el = document.createElement(cfg.type === 'button' ? 'button' : 'section');
+      el.className = 'card';
+      el.dataset.widget = cfg.type;
+      el.style.setProperty('--slot-row', `${cfg.position.row} / span ${cfg.position.height}`);
+      el.style.setProperty('--slot-column', `${cfg.position.column} / span ${cfg.position.width}`);
+      if (previewMode && cfg.type === 'spotifyPlaylists') {
+        el.innerHTML = '<h2>Minhas playlists</h2><p class="small">Prévia do Spotify</p>';
+      } else {
+        const activate = widgets[cfg.type]?.(cfg, el, playConfig);
+        if (cfg.type === 'spotifyPlaylists') {
+          const activates = playlistActivators.get(i) ?? [];
+          activates.push(activate);
+          playlistActivators.set(i, activates);
+        }
+      }
+      if (mediaConsole && cfg.action === 'media') transport.appendChild(el);
+      else if (mediaConsole && cfg.type === 'volumeSlider') mediaConsole.appendChild(el);
+      else pageEl.appendChild(el);
+    }
+    if (mediaConsole) pageEl.querySelector('.np').after(mediaConsole);
+    pagesEl.appendChild(pageEl);
+
+    const dot = document.createElement('button');
+    dot.className = 'dot';
+    dot.setAttribute('aria-label', page.title);
+    dot.title = page.title;
+    dot.addEventListener('click', () => { if (!pagePicker.open) goTo(i); });
+    if (!previewMode) bindPageOverview(dot);
+    dotsEl.appendChild(dot);
+  });
+  dotsEl.style.display = activePages.length < 2 ? 'none' : '';
+  pagesEl.parentElement.classList.toggle('single-page', activePages.length < 2);
+}
+
+function showPageOverview() {
+  if (activePages.length < 2 || pagePicker.open) return;
+  const options = pagePicker.querySelector('.deck-picker-options');
+  options.replaceChildren(...activePages.map((page, index) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.textContent = page.title;
+    if (index === current) option.setAttribute('aria-current', 'page');
+    option.addEventListener('click', () => {
+      pagePicker.close();
+      goTo(index, false);
+      dotsEl.children[index]?.focus({ preventScroll: true });
+    });
+    return option;
+  }));
+  pagePicker.showModal();
+  options.querySelector('[aria-current]')?.focus({ preventScroll: true });
+}
+
+function bindPageOverview(dot) {
+  let press;
+  function cancelPress() {
+    clearTimeout(press?.timer);
+    press = undefined;
+  }
+  dot.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !dot.hasAttribute('aria-current')) return;
+    cancelPress();
+    press = { x: event.clientX, y: event.clientY, timer: setTimeout(showPageOverview, 480) };
+  });
+  dot.addEventListener('pointermove', (event) => {
+    if (press && Math.hypot(press.x - event.clientX, press.y - event.clientY) > 10) cancelPress();
+  });
+  for (const event of ['pointerup', 'pointercancel', 'pointerleave']) dot.addEventListener(event, cancelPress);
+  dot.addEventListener('contextmenu', (event) => {
+    if (!dot.hasAttribute('aria-current')) return;
+    event.preventDefault();
+    cancelPress();
+    showPageOverview();
+  });
+  dot.addEventListener('keydown', (event) => {
+    if (!dot.hasAttribute('aria-current') || !['ArrowUp', 'ContextMenu'].includes(event.key)) return;
+    event.preventDefault();
+    showPageOverview();
+  });
+}
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let scrollTarget = null;
+let scrollFrame = 0;
+let scrollIdle;
+
+function goTo(i, smooth = true) {
+  i = Math.max(0, Math.min(activePages.length - 1, i));
+  const target = pagesEl.children[i];
+  if (!target) return;
+  const left = target.offsetLeft - pagesEl.firstElementChild.offsetLeft;
+  if (smooth && !reduceMotion.matches && Math.abs(pagesEl.scrollLeft - left) > 1) {
+    scrollTarget = { index: i, left };
+    clearTimeout(scrollIdle);
+    pagesEl.scrollTo({ left, behavior: 'smooth' });
+  } else {
+    scrollTarget = null;
+    pagesEl.scrollLeft = left;
+    if (i !== current) setCurrent(i);
+  }
+}
+
+function setCurrent(i) {
+  current = i;
+  [...dotsEl.children].forEach((button, index) => {
+    if (index === i) {
+      button.setAttribute('aria-current', 'page');
+      if (!previewMode) button.setAttribute('aria-description', 'Segure ou pressione seta para cima para ver todas as abas.');
+    } else {
+      button.removeAttribute('aria-current');
+      button.removeAttribute('aria-description');
+    }
+    pagesEl.children[index].inert = index !== i;
+  });
+  if (dotsEl.scrollWidth > dotsEl.clientWidth) {
+    const dot = dotsEl.children[i].getBoundingClientRect();
+    const nav = dotsEl.getBoundingClientRect();
+    if (dot.left < nav.left) dotsEl.scrollLeft += dot.left - nav.left;
+    else if (dot.right > nav.right) dotsEl.scrollLeft += dot.right - nav.right;
+  }
+  if (previewMode) return;
+  try {
+    localStorage.setItem('deskdeck.page', String(i));
+    localStorage.setItem('deskdeck.pageId', activePages[i].id);
+  } catch {}
+  if (playlistActivators.has(i)) {
+    for (const activate of playlistActivators.get(i)) activate?.(spotifyResult);
+    spotifyResult = null;
+  }
+}
+
+function syncPage() {
+  if (scrollTarget) {
+    if (Math.abs(pagesEl.scrollLeft - scrollTarget.left) > 1) return;
+    const { index } = scrollTarget;
+    scrollTarget = null;
+    if (index !== current) setCurrent(index);
+    return;
+  }
+  const i = Math.round(pagesEl.scrollLeft / pagesEl.clientWidth);
+  if (i !== current && i >= 0 && i < activePages.length) setCurrent(i);
+}
+
+pagesEl.addEventListener('scroll', () => {
+  if (!scrollFrame) scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    syncPage();
+  });
+  if (scrollTarget) {
+    clearTimeout(scrollIdle);
+    scrollIdle = setTimeout(() => { scrollTarget = null; syncPage(); }, 150);
+  }
+}, { passive: true });
+for (const event of ['pointerdown', 'wheel']) {
+  pagesEl.addEventListener(event, () => {
+    scrollTarget = null;
+    clearTimeout(scrollIdle);
+  }, { passive: true });
+}
+window.addEventListener('resize', () => goTo(scrollTarget?.index ?? current, false));
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  if (document.querySelector('dialog[open]')) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, select, [contenteditable]')) return;
+  const delta = event.key === 'ArrowRight' ? 1 : -1;
+  const next = Math.max(0, Math.min(activePages.length - 1, (scrollTarget?.index ?? current) + delta));
+  event.preventDefault();
+  const focusNavigation = target && (dotsEl.contains(target) || pagesEl.contains(target));
+  goTo(next, false);
+  if (focusNavigation) dotsEl.children[next]?.focus({ preventScroll: true });
+});
+
+async function start() {
+  const use = (snapshot) => {
+    if (!snapshot?.revision) return;
+    activePages = resolveLayout(snapshot.pages ?? DEFAULT_LAYOUT, snapshot.spotifyPlaylistsEnabled);
+    layoutRevision = snapshot.revision;
+  };
+  try {
+    const response = await fetch('/api/layout', { signal: AbortSignal.timeout(1800) });
+    if (!response.ok) throw new Error();
+    const snapshot = await response.json();
+    use(snapshot);
+    try { localStorage.setItem('deskdeck.layout', JSON.stringify(snapshot)); } catch {}
+  } catch {
+    try { use(JSON.parse(localStorage.getItem('deskdeck.layout'))); } catch {}
+  }
+  renderPages();
+  let saved = 0;
+  try {
+    const id = localStorage.getItem('deskdeck.pageId');
+    saved = id ? activePages.findIndex((page) => page.id === id) : Number(localStorage.getItem('deskdeck.page')) || 0;
+  } catch {}
+  if (spotifyResult && playlistActivators.size) saved = playlistActivators.keys().next().value;
+  saved = Math.max(0, Math.min(saved, activePages.length - 1));
+  if (saved === current) setCurrent(saved);
+  goTo(saved, false);
+  bus.addEventListener('layout', ({ detail }) => {
+    if (detail.revision !== layoutRevision) location.reload();
+  });
+  const notice = document.getElementById('connection-notice');
+  const noticeTimer = setTimeout(() => { notice.textContent = 'Conectando ao PC…'; }, 800);
+  bus.addEventListener('status', ({ detail }) => {
+    clearTimeout(noticeTimer);
+    notice.textContent = detail === 'offline' ? 'Reconectando ao PC…' : '';
+  });
+  connect();
+}
+
+function showPreview(pages, selected, spotifyPlaylistsEnabled) {
+  const resolved = resolveLayout(pages, spotifyPlaylistsEnabled);
+  previewRender?.abort();
+  previewRender = new AbortController();
+  bus = new EventTarget();
+  activePages = resolved;
+  pagesEl.replaceChildren();
+  dotsEl.replaceChildren();
+  renderPages();
+  const index = Math.max(0, activePages.findIndex((page) => page.id === selected));
+  goTo(index, false);
+  setCurrent(index);
+  emit('status', 'online');
+  const samples = {
+    clock: { time: '14:32:08' },
+    system: {
+      cpu: 38, cpuTemperature: 55, cpuModel: 'AMD Ryzen 7 5700X',
+      gpu: 26, gpuTemperature: 49, gpuModel: 'NVIDIA GeForce RTX 4060',
+      ram: { percent: 62, usedGB: 9.9, totalGB: 16, technology: 'DDR4' }, network: { down: 18.4, up: 2.3 },
+      latency: { ms: 18, loss: 0 }, disk: { busy: 22, read: 36.4, write: 8.2 },
+      volumes: [{ drive: 'C:', freeGB: 340, totalGB: 931 }], vram: { percent: 52, usedGB: 4.2, totalGB: 8 },
+    },
+    audio: { microphone: false, output: false, level: 42 },
+    'night-light': { enabled: false },
+    batteries: { devices: [{ kind: 'mouse', name: 'Delux M900 Pro', percent: 72 }, { kind: 'controller', name: 'Controle XInput 1', level: 'Baixa' }] },
+    media: { status: 'Playing', app: 'chrome', title: 'Faixa de exemplo', artist: 'Artista', position: 42, duration: 175 },
+  };
+  for (const [source, payload] of Object.entries(samples)) emit('data', { source, payload });
+}
+
+if (previewMode) {
+  showPreview(DEFAULT_LAYOUT);
+  window.addEventListener('message', ({ source, origin, data }) => {
+    if (source === window.parent && origin === location.origin && data?.type === 'layout-preview') {
+      showPreview(data.pages, data.selected, data.spotifyPlaylistsEnabled);
+    }
+  });
+} else start();
