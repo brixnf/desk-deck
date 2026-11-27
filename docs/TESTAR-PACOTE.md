@@ -37,6 +37,20 @@ Set-Location -LiteralPath $app
 
 Esse roteiro testa o servidor e o painel sem instalação do Node.js. O ADB é necessário para conectar o celular via USB, e a instalação do APK deve ser validada com um aparelho Android físico.
 
+### Usar o desktop no lugar do Windows Sandbox
+
+Copie o ZIP e o `checksums.txt` para a área de trabalho do desktop com Windows 11 x64. Abra o Windows PowerShell. Antes de extrair, use `Get-Command node -ErrorAction SilentlyContinue` para verificar se existe um Node no PATH.
+
+Siga o bloco acima e substitua a linha que define `$app` pelas três linhas abaixo. Assim o teste usa pastas próprias para o aplicativo e os dados. Se já houver um Desk Deck rodando no desktop, pare essa instância antes de iniciar o teste na porta 3000.
+
+```powershell
+$teste = Join-Path $env:TEMP ('DeskDeck-teste-' + [Guid]::NewGuid().ToString('N'))
+$app = Join-Path $teste 'app'
+$env:DESKDECK_DATA = Join-Path $teste 'dados'
+```
+
+No passo 5, procure `config.json`, `deskdeck.log` e `layout.local.json` na pasta indicada por `$env:DESKDECK_DATA`. Para reiniciar, use a mesma janela do PowerShell para manter a pasta de teste.
+
 ## Testar o workflow no GitHub
 
 Depois que o workflow estiver na branch padrão, abra **Actions → Release Windows → Run workflow**. A execução manual deve montar e testar o pacote em `windows-latest` e disponibilizar o ZIP, o `checksums.txt` e os instaladores em **Artifacts**.
@@ -66,10 +80,12 @@ O instalador já passou por testes no PowerShell 5.1 com releases simuladas, o A
 - [x] **Migração do layout real.** Uma cópia do layout do projeto foi migrada byte por byte em uma pasta temporária. Com o Node do ZIP, o layout foi carregado, salvo e relido em um segundo processo. O arquivo original foi preservado.
 - [x] **Túnel USB e reconexão num Android 13.** O ADB listou o encaminhamento da porta 3000. Pelo túnel, o aparelho recebeu o HTML do painel com HTTP 200 e dados dos widgets por WebSocket. O usuário confirmou que a conexão voltou depois de retirar e recolocar o cabo.
 - [x] **Inclusão opcional no ZIP.** Um arquivo fictício colocado em `android\DeskDeck.apk` entrou no ZIP temporário com o mesmo conteúdo. O SHA-256 do pacote conferiu, e o ZIP de distribuição original foi preservado.
-- [ ] **Windows 11 x64 limpo.** Seguir o roteiro no Windows Sandbox ou em outro Windows sem Node instalado. Confirmar a abertura no navegador, o salvamento e a persistência do layout depois de reiniciar o servidor. O Sandbox não estava disponível neste PC.
+- [x] **ZIP no desktop Windows x64.** O SHA-256 conferiu, o painel e o editor abriram com o `node.exe` do ZIP e o teste criou configuração e log na pasta temporária. A aba renomeada no editor manteve o nome depois de reiniciar. A segunda instância foi recusada antes de gravar dados.
+- [ ] **Windows 11 x64 sem Node instalado.** Repetir o teste em um Windows limpo. O desktop validado tinha Node disponível no PATH e o teste chamou explicitamente o executável do ZIP.
 - [ ] **Migração de áudio e Spotify com dados reais.** Confirmar a preservação de um par de saídas e de uma sessão Spotify existentes. O perfil disponível para testes tinha uma saída de áudio e nenhuma sessão Spotify.
 - [ ] **Spotify real, adiado.** Conectar uma conta autorizada, abrir uma playlist, reiniciar e confirmar que a sessão continua ativa. Desconectar e confirmar que a sessão não volta após reiniciar.
 - [ ] **Android 5.** Quando houver um aparelho disponível, abrir `http://127.0.0.1:3000` no navegador, confirmar que os widgets carregam e verificar se as leituras voltam após desconectar e reconectar o cabo.
 - [ ] **ZIP com APK real.** Gerar com `android\DeskDeck.apk` presente, conferir sua inclusão no ZIP e testar a instalação no aparelho quando o monitor USB tiver essa função.
-- [ ] **GitHub Actions e Releases.** Aguardando a criação do repositório. Rodar o workflow manualmente e conferir os arquivos de distribuição. Na primeira publicação por tag, baixar os arquivos da release e validar o hash e a abertura em um Windows limpo.
+- [x] **GitHub Actions manual.** A execução nº 2 na branch `main` gerou o ZIP, verificou o SHA-256, abriu o servidor empacotado e disponibilizou os arquivos em **Artifacts**. [Execução nº 2](https://github.com/brixnf/desk-deck/actions/runs/46080551732)
+- [ ] **Primeira publicação em Releases.** Publicar a tag `v0.1.0`. Baixar os arquivos da release, validar o hash e conferir a abertura.
 - [ ] **Instalador publicado em Windows limpo.** Validar o duplo clique e o comando `irm | iex` com os arquivos da release, em uma conta sem privilégios de administrador. Conferir a abertura pelo menu Iniciar e a inicialização sem janela após sair e entrar no Windows.

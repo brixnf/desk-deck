@@ -8,14 +8,14 @@ Use um celular Android como painel do seu PC. Acompanhe CPU, GPU, memória e red
 
 Você precisa de um PC com **Windows 11 x64** e internet para baixar os arquivos. O pacote já inclui o Node.js. O instalador baixa o ADB, a ferramenta usada para conectar o Android por USB, se ele estiver faltando.
 
-1. Na página **Releases** deste repositório, abra a versão mais recente e baixe **instalar.bat** em **Assets**.
+1. Abra a [release mais recente](https://github.com/brixnf/desk-deck/releases/latest) e baixe **instalar.bat** em **Assets**.
 2. Dê dois cliques no arquivo e escolha se o Desk Deck deve iniciar quando você entrar no Windows. Use sua conta normal do Windows.
 3. Abra o menu Iniciar e procure **Abrir Desk Deck**. Para encerrar o servidor, use **Parar Desk Deck**.
 
-Se preferir usar o **Windows PowerShell 5.1**, troque `SEU_USUARIO` pelo nome da conta que hospeda este repositório no GitHub e cole a linha abaixo. O comando baixa e executa o instalador da release mais recente.
+Se preferir usar o **Windows PowerShell 5.1**, cole a linha abaixo. O comando baixa e executa o instalador da release mais recente.
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://github.com/SEU_USUARIO/desk-deck/releases/latest/download/setup.ps1' -UseBasicParsing | iex
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://github.com/brixnf/desk-deck/releases/latest/download/setup.ps1' -UseBasicParsing | iex
 ```
 
 ### 2. Conecte o celular por USB
