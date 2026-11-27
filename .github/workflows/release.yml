@@ -27,9 +27,10 @@ jobs:
           persist-credentials: false
 
       - name: Conferir a versao
+        shell: pwsh
         run: |
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $lock = Get-Content -Raw package-lock.json | ConvertFrom-Json
+          $lock = Get-Content -Raw package-lock.json | ConvertFrom-Json -AsHashtable
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $lock.version -ne $version) {
             throw 'A versao do package.json precisa ser X.Y.Z e corresponder ao package-lock.json.'
           }
