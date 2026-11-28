@@ -13,6 +13,7 @@ export const config = {
   spotifyClientId: '',
   codexPath: '',
   soundpadPath: '',
+  androidAutoOpen: false,
 };
 
 function isWithin(root, target) {
@@ -86,8 +87,8 @@ export async function loadData() {
   }
   for (const key of Object.keys(config)) {
     if (!Object.hasOwn(saved, key)) continue;
-    if (typeof saved[key] !== 'string') throw new Error(`A configuração "${key}" precisa ser um texto.`);
-    config[key] = saved[key].trim();
+    if (typeof saved[key] !== typeof config[key]) throw new Error(`Tipo inválido para a configuração "${key}".`);
+    config[key] = typeof saved[key] === 'string' ? saved[key].trim() : saved[key];
   }
 
   // Pastas personalizadas podem ser usadas como perfis independentes.

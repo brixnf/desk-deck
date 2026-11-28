@@ -1,7 +1,8 @@
-const CACHE = 'deskdeck-v86';
+const CACHE = 'deskdeck-v97';
 const SHELL = [
-  '/', '/index.html', '/manifest.webmanifest', '/css/style.css?v=86', '/js/app.js?v=86', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js', '/js/volume-control.js', '/js/media-accent.js',
-  '/js/pwa.js', '/js/spotify.js', '/js/weather.js', '/js/history.js', '/js/codex-limits.js', '/spotify-logo.png', '/icon-192.png',
+  '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=92', '/js/app.js?v=96', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js', '/js/volume-control.js', '/js/media-accent.js', '/js/pairing.js?v=3',
+  '/js/pwa.js', '/js/spotify.js?v=2', '/js/weather.js', '/js/history.js', '/js/codex-limits.js', '/spotify-logo.png',
+  '/brand/favicon.svg', '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable-512.png',
   '/app-spotify.svg', '/app-discord.svg', '/app-youtube.svg', '/app-twitch.svg', '/app-crunchyroll.svg',
   '/app-netflix.svg', '/app-soundcloud.svg', '/app-disney-plus.svg', '/app-hbo-max.svg', '/app-settings.png',
 ];

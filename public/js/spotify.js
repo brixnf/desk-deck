@@ -13,6 +13,10 @@ export function spotifyPlaylists(cfg, card) {
       <img src="/spotify-logo.png" alt="Spotify" width="74" loading="lazy">
     </header>
     <p class="small playlist-status" role="status"></p>
+    <div class="playlist-controls" data-track-controls hidden>
+      <button class="btn" type="button" data-action="back">Voltar às playlists</button>
+      <button class="btn" type="button" data-action="open">Abrir no Spotify</button>
+    </div>
     <div class="playlist-list"></div>
     <div class="playlist-controls">
       <button class="btn" type="button" data-action="connect" hidden>Conectar Spotify</button>
@@ -24,15 +28,17 @@ export function spotifyPlaylists(cfg, card) {
 
   const status = card.querySelector('.playlist-status');
   const list = card.querySelector('.playlist-list');
+  const trackControls = card.querySelector('[data-track-controls]');
   const controls = Object.fromEntries(
     [...card.querySelectorAll('button')].map((button) => [button.dataset.action, button]),
   );
   let offset = 0;
+  let selected = null;
   let busy = false;
 
   async function request(endpoint, method = 'GET') {
     const response = await fetch('/api/spotify/' + endpoint, { method, cache: 'no-store' });
-    return response.json();
+    return { ...await response.json(), ok: response.ok };
   }
 
   async function update(work) {
@@ -53,7 +59,7 @@ export function spotifyPlaylists(cfg, card) {
     const link = document.createElement('a');
     link.className = 'playlist-item';
     link.href = 'https://open.spotify.com/playlist/' + item.id;
-    link.setAttribute('aria-label', `Abrir ${item.name} no Spotify do PC`);
+    link.setAttribute('aria-label', `Ver faixas de ${item.name}`);
 
     const cover = document.createElement('span');
     cover.className = 'playlist-cover';
@@ -73,14 +79,16 @@ export function spotifyPlaylists(cfg, card) {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       update(async () => {
-        const result = await request('open?id=' + item.id, 'POST');
-        status.textContent = result.message ?? 'Não foi possível abrir a playlist.';
+        selected = item;
+        await loadTracks(0);
       });
     });
     return link;
   }
 
   function render(data, notice) {
+    selected = null;
+    trackControls.hidden = true;
     card.hidden = data.enabled === false;
     if (card.hidden) return;
     const { message, connected, items = [], previousOffset, nextOffset } = data;
@@ -92,7 +100,7 @@ export function spotifyPlaylists(cfg, card) {
     controls.next.dataset.offset = nextOffset;
     list.replaceChildren(...items.map(drawItem));
     status.textContent = message ?? notice ?? (connected
-      ? items.length ? 'Toque para abrir no Spotify do PC.' : 'Nenhuma playlist nesta página.'
+      ? items.length ? 'Toque em uma playlist para ver as faixas.' : 'Nenhuma playlist nesta página.'
       : 'Conecte sua conta para ver suas playlists.');
   }
 
@@ -101,6 +109,40 @@ export function spotifyPlaylists(cfg, card) {
     offset = data.offset ?? 0;
     render(data, notice);
   });
+
+  async function loadTracks(trackOffset) {
+    trackControls.hidden = false;
+    controls.previous.hidden = true;
+    controls.next.hidden = true;
+    list.replaceChildren();
+    status.textContent = 'Carregando faixas…';
+    const id = selected.id;
+    const data = await request('tracks?' + new URLSearchParams({ id, offset: trackOffset }));
+    const items = data.items ?? [];
+    controls.previous.hidden = data.previousOffset == null;
+    controls.next.hidden = data.nextOffset == null;
+    controls.previous.dataset.offset = data.previousOffset;
+    controls.next.dataset.offset = data.nextOffset;
+    status.textContent = data.message ?? (items.length ? selected.name : 'Nenhuma faixa disponível nesta página.');
+    list.replaceChildren(...items.map((track) => {
+      const link = document.createElement('a');
+      link.className = 'playlist-item';
+      link.href = 'https://open.spotify.com/track/' + track.uri.split(':')[2];
+      link.textContent = [track.name, track.artist].filter(Boolean).join(' · ');
+      link.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        update(async () => {
+          const result = await request('play?' + new URLSearchParams({
+            id, track: track.uri, position: track.position,
+          }), 'POST');
+          status.textContent = result.message ?? 'Não foi possível iniciar a reprodução.';
+          if (result.ok) card.dispatchEvent(new Event('spotify-playback-started', { bubbles: true }));
+        });
+      });
+      return link;
+    }));
+  }
 
   controls.connect.addEventListener('click', () => update(async () => {
     const data = await request('connect', 'POST');
@@ -117,8 +159,18 @@ export function spotifyPlaylists(cfg, card) {
     render(data, 'Conta desconectada deste DeskDeck.');
   }));
   controls.refresh.addEventListener('click', () => load(0));
+  controls.back.addEventListener('click', () => load());
+  controls.open.addEventListener('click', () => update(async () => {
+    if (!selected) return;
+    const result = await request('open?id=' + selected.id, 'POST');
+    status.textContent = result.message ?? 'Não foi possível abrir a playlist.';
+  }));
   for (const button of [controls.previous, controls.next]) {
-    button.addEventListener('click', () => load(Number(button.dataset.offset)));
+    button.addEventListener('click', () => {
+      const target = Number(button.dataset.offset);
+      if (selected) return update(() => loadTracks(target));
+      return load(target);
+    });
   }
   return (result) => load(offset, messages[result]);
 }

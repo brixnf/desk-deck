@@ -55,7 +55,9 @@ No passo 5, procure `config.json`, `deskdeck.log` e `layout.local.json` na pasta
 
 Depois que o workflow estiver na branch padrão, abra **Actions → Release Windows → Run workflow**. A execução manual deve montar e testar o pacote em `windows-latest` e disponibilizar o ZIP, o `checksums.txt` e os instaladores em **Artifacts**.
 
-Quando for publicar uma versão, confirme que `package.json` e `package-lock.json` têm a mesma versão. A tag precisa usar essa versão com o prefixo `v`, por exemplo `v0.1.1`. Ao enviar a tag ao GitHub, o workflow deve publicar o pacote e os instaladores na página **Releases** depois que o teste passar.
+Quando for publicar uma versão, confirme que `package.json` e `package-lock.json` têm a mesma versão. A tag precisa usar essa versão com o prefixo `v`, por exemplo `v0.1.3-rc.1` para teste ou `v0.1.3` para a versão estável. O workflow publica o pacote e os instaladores na página **Releases** depois que o teste passar.
+
+Para testar uma pré-release, baixe o `instalar.bat` da página daquela versão. Esse arquivo instala a versão do teste. O APK da pré-release usa uma assinatura temporária. Se já houver um APK do Desk Deck no aparelho, desinstale-o antes para testar a primeira instalação.
 
 ## Testar o instalador
 
@@ -75,17 +77,89 @@ Use `-Uninstall` para remover o app e os atalhos mantendo os dados. `-Purge` inc
 
 O instalador já passou por testes no PowerShell 5.1 com releases simuladas, o ADB baixado do Google e pastas temporárias. Foram verificados a criação dos atalhos, o início e a parada do servidor, a recusa de um SHA-256 incorreto, o reparo, a atualização e a diferença entre `-Uninstall` e `-Purge`.
 
+## Instalar em um Windows 11 x64 sem Node
+
+1. Na outra máquina, confirme em **Configurações → Sistema → Sobre** que o Windows é 11 e que o tipo de sistema é x64. Com a internet conectada, abra o **Windows PowerShell** pelo menu Iniciar com sua conta normal.
+2. Confirme que o Node está ausente. O comando abaixo deve exibir **Node ausente do PATH**.
+
+   ```powershell
+   if (Get-Command node.exe -ErrorAction SilentlyContinue) {
+       'Node encontrado no PATH'
+   } else {
+       'Node ausente do PATH'
+   }
+   ```
+
+3. Cole a linha abaixo no mesmo PowerShell para instalar pela release publicada. Quando perguntar se deve iniciar com o Windows, responda **n** para esta rodada. Aguarde a confirmação **Desk Deck v… instalado.**
+
+   ```powershell
+   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; irm 'https://github.com/brixnf/desk-deck/releases/latest/download/setup.ps1' -UseBasicParsing | iex
+   ```
+
+4. Confirme a versão do Desk Deck instalada e execute o Node que veio no pacote. Os comandos abaixo devem exibir duas versões.
+
+   ```powershell
+   $app = Join-Path $env:LOCALAPPDATA 'DeskDeck\app'
+   (Get-Content -LiteralPath (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version
+   & (Join-Path $app 'node.exe') --version
+   ```
+
+5. No menu Iniciar, clique em **Abrir Desk Deck**. Confirme que o painel abriu no navegador e entre no [editor local](http://127.0.0.1:3000/editor). Em **Início → Editar**, renomeie a aba para **Teste Windows limpo** e clique em **Salvar**.
+6. No menu Iniciar, clique em **Parar Desk Deck** e depois em **Abrir Desk Deck**. Abra o editor novamente e confirme que **Teste Windows limpo** continua lá.
+
+Para registrar o resultado, anote se o Node estava ausente, as duas versões exibidas, se o painel abriu e se o nome da aba persistiu. Se alguma etapa falhar, envie o número do passo e a mensagem exibida.
+
+## APK Android
+
+O app Desk Deck abre o painel local em uma WebView de tela cheia. O servidor continua rodando no Windows e o telefone acessa o painel pelo túnel USB. O APK declara Android 7 como versão mínima.
+
+Para compilar, configure `JAVA_HOME` com um JDK, `ANDROID_HOME` com o Android SDK e instale a plataforma Android 35 e os Build Tools 35.0.0. Defina `DESKDECK_ANDROID_KEY_PASSWORD` na sessão e rode `.\scripts\build-android-apk.ps1 -Keystore CAMINHO_DA_CHAVE`. O script usa o alias `deskdeck` por padrão e gera `android\DeskDeck.apk`.
+
+O ZIP local inclui o APK quando o arquivo existe. No GitHub, o workflow gera o APK de release quando os segredos `DESKDECK_ANDROID_KEYSTORE_BASE64` e `DESKDECK_ANDROID_KEY_PASSWORD` estão configurados. Preserve a mesma chave para publicar atualizações Android. Use uma chave de desenvolvimento somente para testes locais.
+
+Com o APK no ZIP, conecte um único Android autorizado para depuração USB e aceite a instalação quando o instalador perguntar. A opção também está disponível com `-InstallAndroid`. O Desk Deck abre o app uma vez por conexão depois que o túnel estiver pronto. Para desativar a abertura automática, defina `"androidAutoOpen": false` no `config.json` e reinicie o servidor.
+
 ## Testes pendentes
+
+- [x] Teste visual do vínculo USB. O usuário conferiu os quatro dígitos no celular e no editor, autorizou no PC e confirmou que o vínculo funcionou.
+- [x] Celular sem o Desk Deck recebeu o APK pela primeira vez. O servidor abriu a atividade automaticamente e o usuário confirmou a abertura ao reconectar o USB.
+- [x] Atalho do Windows executado com o controle atualizado e um perfil temporário sem autorização. O navegador consumiu o convite de uso único e conectou ao WebSocket do painel sem o código do arquivo.
+- [x] Instalador atualizado executado no Windows PowerShell 5.1 com o ZIP e o checksum locais, em pastas isoladas. O atalho criado pelo instalador abriu o painel e autorizou o navegador sem pedir o código. O editor foi aberto em seguida no mesmo navegador.
+- [ ] **Antes de disponibilizar o Desk Deck.** Repetir a instalação com os arquivos baixados da próxima release.
+- [x] Transporte do vínculo testado em um Android conectado por USB. O aparelho enviou o pedido, recebeu a autorização depois da confirmação no PC e carregou o layout pela sessão concedida. Expiração, recusa e bloqueio de reutilização também foram verificados separadamente.
+
+### Correções de segurança
+
+- [x] HTTP e WebSocket em conexões reais com perfil temporário. O painel e o editor responderam. A API de layout e o WebSocket recusaram o cliente sem pareamento e aceitaram a sessão autorizada.
+- [x] ZIP novo com Node.js v24.22.3, APK e arquivos de pareamento. O SHA-256 conferiu. O teste HTTP e WebSocket passou novamente usando o Node incluído no ZIP extraído.
+- [x] Assinatura v2 e v3 verificadas no APK local de desenvolvimento.
+- [x] Spotify simulado com dados fictícios. A sessão expirada em JSON foi protegida com DPAPI, renovada usando respostas simuladas e removida ao desconectar.
+- [x] Pacote corrigido na porta 3000 com o Android conectado por USB. O aparelho recebeu HTTP 401 sem sessão e HTTP 200 com uma sessão pareada. O ADB iniciou a atividade do APK. Ao terminar, a instalação anterior voltou a responder.
+- [ ] Validar visualmente o formulário de pareamento no navegador e no APK, digitando o código na interface e conferindo a atualização dos widgets.
+- [x] Spotify real no perfil temporário. Conta conectada pelo editor, sessão gravada com DPAPI e relida por outro processo. A listagem, a segunda página e uma capa retornaram HTTP 200 após uma primeira consulta com HTTP 502.
+- [x] Playlist aberta no Spotify do PC, conforme confirmado pelo usuário.
+- [x] Seleção de uma faixa no widget do APK com uma conta Spotify real. O usuário confirmou que a música começou a tocar no PC e que a capa mudou no widget **Tocando agora**.
+- [x] Sincronização do layout com o APK. O usuário editou e salvou o layout no editor e confirmou que a alteração apareceu no painel Android.
+- [x] O usuário autorizou o APK e confirmou que ele reabriu sem pedir o código novamente.
+- [ ] Testar a desconexão real. O tratamento de cópias legadas fora da pasta de dados ativa continua pendente.
+
+- [ ] **Publicação de Dividir telas.** O recurso e os refinamentos da interface estão aplicados na instalação local da `v0.1.2`. Depois dos testes, revisar as mudanças, fazer o commit e o push para o GitHub. Para distribuir pelo instalador, gerar uma nova release.
 
 - [x] **Migração do layout real.** Uma cópia do layout do projeto foi migrada byte por byte em uma pasta temporária. Com o Node do ZIP, o layout foi carregado, salvo e relido em um segundo processo. O arquivo original foi preservado.
 - [x] **Túnel USB e reconexão num Android 13.** O ADB listou o encaminhamento da porta 3000. Pelo túnel, o aparelho recebeu o HTML do painel com HTTP 200 e dados dos widgets por WebSocket. O usuário confirmou que a conexão voltou depois de retirar e recolocar o cabo.
 - [x] **Inclusão opcional no ZIP.** Um arquivo fictício colocado em `android\DeskDeck.apk` entrou no ZIP temporário com o mesmo conteúdo. O SHA-256 do pacote conferiu, e o ZIP de distribuição original foi preservado.
 - [x] **ZIP no desktop Windows x64.** O SHA-256 conferiu, o painel e o editor abriram com o `node.exe` do ZIP e o teste criou configuração e log na pasta temporária. A aba renomeada no editor manteve o nome depois de reiniciar. A segunda instância foi recusada antes de gravar dados.
-- [ ] **Windows 11 x64 sem Node instalado.** Repetir o teste em um Windows limpo. O desktop validado tinha Node disponível no PATH e o teste chamou explicitamente o executável do ZIP.
+- [x] **Instalação com perfil vazio e Node fora do PATH.** O instalador público da `v0.1.2` rodou no PowerShell 5.1 com pastas de usuário e atalhos redirecionados para uma pasta temporária. Conferiu o ZIP e baixou o ADB oficial. O servidor abriu com o Node incluído e respondeu com o layout e o editor em uma porta de teste. A instância real continuou rodando.
+- [x] **Instalação em outro Windows 11 x64 sem Node no PATH.** O usuário instalou o Desk Deck `0.1.2` com Node.js `v24.22.3` incluído, verificação SHA-256 e início automático desativado. O painel abriu pelo menu Iniciar e a aba **Teste Windows limpo** manteve o nome após parar e reabrir o Desk Deck.
 - [ ] **Migração de áudio e Spotify com dados reais.** Confirmar a preservação de um par de saídas e de uma sessão Spotify existentes. O perfil disponível para testes tinha uma saída de áudio e nenhuma sessão Spotify.
 - [ ] **Spotify real, adiado.** Conectar uma conta autorizada, abrir uma playlist, reiniciar e confirmar que a sessão continua ativa. Desconectar e confirmar que a sessão não volta após reiniciar.
-- [ ] **Android 5.** Quando houver um aparelho disponível, abrir `http://127.0.0.1:3000` no navegador, confirmar que os widgets carregam e verificar se as leituras voltam após desconectar e reconectar o cabo.
-- [ ] **ZIP com APK real.** Gerar com `android\DeskDeck.apk` presente, conferir sua inclusão no ZIP e testar a instalação no aparelho quando o monitor USB tiver essa função.
+- [ ] **Android 7.** É a versão mínima pretendida. Quando houver um aparelho disponível, abrir `http://127.0.0.1:3000` no navegador, confirmar que os widgets carregam e verificar se as leituras voltam após desconectar e reconectar o cabo.
+- [x] **APK de desenvolvimento no Android 13.** Compilado, assinado, incluído no ZIP local e instalado no Samsung SM-A325M pelo ADB. O painel em tela cheia exibiu dados dos widgets. A abertura única por conexão, a reconexão e a opção desligada passaram em simulação.
+- [x] **Instalador com APK no ZIP local.** Com dados e atalhos do Windows isolados, o instalador verificou o checksum do ZIP, instalou o APK no Samsung conectado e gravou a preferência de abertura automática.
+- [x] **Abertura automática com o USB já conectado.** O monitor de desenvolvimento trouxe o app à tela no Samsung. Depois de voltar à tela inicial, o app permaneceu em segundo plano durante dois ciclos de verificação no mesmo cabo.
+- [x] **Reconexão física com o painel aberto.** O usuário retirou e recolocou o cabo com o painel aberto e confirmou que os widgets voltaram a atualizar.
+- [x] **Abertura automática após reconectar o cabo.** No Samsung com Android 13, o monitor de desenvolvimento detectou a desconexão, aguardou o túnel ficar pronto após a reconexão e trouxe o Desk Deck para o primeiro plano.
+- [ ] **APK de release.** Configurar a chave de distribuição, gerar uma release com APK e validar a instalação pelo instalador publicado no Windows. Confirmar a abertura automática ao reconectar o USB e o comportamento com PhoneBox instalado.
 - [x] **GitHub Actions manual.** A execução nº 2 na branch `main` gerou o ZIP, verificou o SHA-256, abriu o servidor empacotado e disponibilizou os arquivos em **Artifacts**. [Execução nº 2](https://github.com/brixnf/desk-deck/actions/runs/46080551732)
 - [x] **Primeira publicação em Releases.** O workflow da tag `v0.1.0` abriu o servidor do ZIP antes de publicar os quatro arquivos. O SHA-256 também conferiu após o download da release. [Release v0.1.0](https://github.com/brixnf/desk-deck/releases/tag/v0.1.0)
 - [x] **Correção do instalador publicado.** A `v0.1.1` removeu o marcador de codificação que impedia a leitura remota do `setup.ps1` no PowerShell 5.1. O script publicado executou uma simulação, o `instalar.bat` apontou para o repositório certo e o SHA-256 do ZIP baixado conferiu. [Release v0.1.1](https://github.com/brixnf/desk-deck/releases/tag/v0.1.1)
@@ -95,6 +169,6 @@ O instalador já passou por testes no PowerShell 5.1 com releases simuladas, o A
 - [x] **Reparo com o servidor rodando.** O instalador público da `v0.1.1` foi executado com a versão instalada em uso. O processo foi substituído, o layout salvo e o `config.json` ficaram idênticos e a configuração de início automático foi preservada. O Android recebeu o painel pelo USB. A alteração temporária do layout foi removida e o estado anterior foi restaurado.
 - [x] **Início automático ao entrar no Windows.** Após reiniciar, o servidor instalado iniciou sozinho e passou a escutar na porta 3000.
 - [x] **Medição do USB após reiniciar.** No segundo boot, o servidor da `v0.1.1` iniciou sozinho em 59,7 segundos, contados desde o boot do Windows. O túnel continuou indisponível aos 181 segundos. Ao executar `adb start-server` com o ADB configurado, o túnel ficou pronto em 12,3 segundos e o Android recebeu HTTP 200. O processo do Desk Deck continuou o mesmo.
-- [ ] **Recuperação automática do USB após reiniciar.** A `v0.1.2` inicia o ADB antes de configurar o túnel e aguarda até 22 segundos nessa etapa. Foram validados a espera, a nova tentativa em caso de falha, a preservação de mapeamentos e o acesso com o Android conectado. Após instalar a versão, repetir em outro boot e medir quando o painel volta, sem iniciar o ADB manualmente.
-- [ ] **Atualização entre versões publicadas.** Quando houver uma versão posterior à `v0.1.1`, atualizar com o servidor em execução e conferir a versão, o layout, a configuração, o início automático e a volta do USB.
-- [ ] **Instalador publicado em Windows limpo.** Validar a instalação completa a partir de `irm | iex` em uma conta sem privilégios de administrador e sem Node instalado.
+- [x] **Recuperação automática do USB após reiniciar.** No boot da `v0.1.2`, o servidor instalado começou a responder em 65,7 segundos e o túnel ficou pronto em 71,1 segundos desde o boot, 5,4 segundos depois do servidor. O Android recebeu o painel com HTTP 200 e os dados dos widgets por WebSocket. A verificação encontrou o túnel ativo antes de executar qualquer comando ADB.
+- [x] **Atualização entre versões publicadas.** Após atualizar da `v0.1.1` para a `v0.1.2`, o servidor instalado respondeu com o layout, o atalho de início automático continuou configurado e o Android recebeu o painel via USB com HTTP 200. A recuperação em boot frio permanece como teste separado.
+- [x] **Instalador publicado em outra máquina.** Na primeira tentativa, a política de execução do PowerShell bloqueou o instalador. O usuário ajustou a política apenas para a sessão de teste e concluiu a instalação pelo procedimento publicado.

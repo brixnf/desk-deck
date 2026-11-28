@@ -2,11 +2,23 @@ import { APP_MONITORS, CATALOG, GRID_ROWS, equalAppsGrid, gridColumns, gridOverl
 import { shortcutIcon } from './shortcut-icons.js';
 import { showAudioOutputSettings } from './audio-output-settings.js';
 import { createProfilePage } from './layout-profiles.js';
+import { mountSpotifySettings } from './spotify-settings.js?v=2';
+import { ensurePaired, watchUsbPairing } from './pairing.js?v=3';
+
+await ensurePaired();
+watchUsbPairing();
 
 const get = (id) => document.getElementById(id);
+void mountSpotifySettings();
 const editor = get('editor');
 const tabs = get('tabs');
 const cards = get('cards');
+const theme = get('editor-theme');
+theme.value = document.documentElement.dataset.editorTheme ?? 'dark';
+theme.addEventListener('change', () => {
+  document.documentElement.dataset.editorTheme = theme.value;
+  try { localStorage.setItem('deskdeck.editor-theme', theme.value); } catch {}
+});
 const title = get('title');
 const catalogSearch = get('catalog-search');
 const catalogList = get('catalog-list');
@@ -136,6 +148,50 @@ function renderTabs() {
   }));
 }
 
+const noWidgetSpace = 'Sem espaço para o widget. Remova ou diminua um widget primeiro.';
+
+function largestFreeSlot(occupied, columns, rows) {
+  let best;
+  for (let height = rows; height >= 1; height--) {
+    for (let width = columns; width >= 1; width--) {
+      if (best && width * height <= best.width * best.height) break;
+      for (let row = 1; row + height - 1 <= rows; row++) {
+        for (let column = 1; column + width - 1 <= columns; column++) {
+          const candidate = { row, column, width, height };
+          if (occupied.some(slot => gridOverlaps(slot, candidate))) continue;
+          best = candidate;
+          break;
+        }
+        if (best?.width === width && best.height === height) break;
+      }
+    }
+  }
+  return best;
+}
+
+function fitNewWidget(page, item, useAvailableSize = false) {
+  const { refined, visible } = editableGrid(page);
+  const candidate = { ...item };
+  delete candidate.position;
+  const placements = layoutGrid(useAvailableSize ? visible : { ...visible, widgets: [...visible.widgets, candidate] });
+  const requested = useAvailableSize ? undefined : placements.pop();
+  const rows = visible.gridRows ?? gridRowCount(visible, placements);
+  const slot = useAvailableSize ? largestFreeSlot(placements, gridColumns(visible), rows)
+    : requested.row + requested.height - 1 <= rows ? requested : undefined;
+  if (!slot) {
+    message(noWidgetSpace, true);
+    return false;
+  }
+  enableFineGrid(page, refined);
+  if (useAvailableSize) {
+    item.span = slot.width;
+    if (slot.height > 1) item.rows = slot.height;
+    else delete item.rows;
+  }
+  item.position = { row: slot.row, column: slot.column };
+  return true;
+}
+
 function placeWidget(item, row, column, size) {
   const page = tab();
   const { refined, visible, items } = editableGrid(page);
@@ -156,18 +212,15 @@ function placeWidget(item, row, column, size) {
   const cols = gridColumns(refined);
   if (size) {
     const { width, height } = size;
-    if (column + width - 1 > cols || row + height - 1 > GRID_ROWS) {
-      message('O widget não cabe nessa posição.', true);
+    const destination = { row, column, width, height };
+    const rows = gridRowCount(visible, positions);
+    if (column + width - 1 > cols || row + height - 1 > rows ||
+        positions.some((slot, i) => i !== index && gridOverlaps(slot, destination))) {
+      message(noWidgetSpace, true);
+      renderGrid();
       return;
     }
     enableFineGrid(page, refined);
-    const destination = { row, column, width, height };
-    items.forEach((other, i) => {
-      const slot = positions[i];
-      if (other === item) return;
-      if (gridOverlaps(slot, destination) || slot.row + slot.height - 1 > GRID_ROWS) delete other.position;
-      else other.position = { row: slot.row, column: slot.column };
-    });
     item.span = width;
     if (height > 1) item.rows = height;
     else delete item.rows;
@@ -361,13 +414,14 @@ function renderGrid() {
     const item = items[i];
     const label = item.custom?.label || CATALOG.get(item.key).label;
     const tile = document.createElement('div');
-    const selectTile = button(label, label + ' na grade', () => {
+    const selectTile = button('', label + ' na grade', () => {
       if (equalSize && selectedWidget && selectedWidget !== item) {
         placeWidget(selectedWidget, row, column);
         return;
       }
       selectedWidget = item;
       renderGrid();
+      renderWidgetList();
       focusGridWidget(item);
     });
     tile.className = 'grid-widget';
@@ -375,6 +429,10 @@ function renderGrid() {
     tile.style.gridArea = `${row} / ${column} / span ${height} / span ${width}`;
     tile.toggleAttribute('data-selected', selectedWidget === item);
     selectTile.className = 'grid-widget-select';
+    selectTile.setAttribute('aria-label', label + ' na grade');
+    const name = document.createElement('span');
+    name.textContent = label;
+    selectTile.append(widgetListIcon(CATALOG.get(item.key).widget), name);
     selectTile.setAttribute('aria-pressed', selectedWidget === item);
     selectTile.addEventListener('keydown', (event) => {
       const delta = arrowDirections[event.key];
@@ -455,9 +513,12 @@ function renderCatalog() {
       const page = tab();
       if (page.widgets.length >= 24) return;
       const apps = page.id === 'apps';
+      const item = { key, span: null };
       if (apps) applyAppsOrder(page, editableGrid(page).items);
-      else enableFineGrid(page);
-      const item = apps ? { key, span: null } : newWidget(key);
+      else if (!fitNewWidget(page, item, true)) {
+        catalogStatus.textContent = noWidgetSpace;
+        return;
+      }
       page.widgets.push(item);
       selectedWidget = apps ? null : item;
       render();
@@ -477,10 +538,10 @@ function renderCatalog() {
       image.alt = '';
       image.loading = 'lazy';
       icon.append(image);
-    } else if (entry.widget.shortcutIcon) {
-      icon.innerHTML = shortcutIcon(entry.widget.shortcutIcon);
+    } else if (entry.widget.shortcutIcon || entry.widget.icon) {
+      icon.innerHTML = shortcutIcon(entry.widget.shortcutIcon ?? entry.widget.icon);
     } else {
-      icon.textContent = entry.widget.icon ?? ({ clock: '◷', meter: '▥', network: '↕', codexLimits: '◔', nowplaying: '♪', spotifyPlaylists: '♫', volumeDial: '◉', volumeSlider: '↔' })[entry.widget.type] ?? '□';
+      icon.textContent = ({ clock: '◷', meter: '▥', network: '↕', codexLimits: '◔', nowplaying: '♪', spotifyPlaylists: '♫', volumeDial: '◉', volumeSlider: '↔' })[entry.widget.type] ?? '□';
     }
     const copy = document.createElement('span');
     const name = document.createElement('span');
@@ -503,8 +564,6 @@ function render() {
   const page = tab();
   syncAudioOutputSettings();
   const equalSize = page.id === 'apps';
-  const refined = equalSize ? null : refineGrid(page);
-  const cardsInOrder = equalSize ? appsOrder(page, editableGrid(page).items) : page.widgets;
   tabTitle.textContent = page.title || 'Sem nome';
   title.value = page.title;
   get('remove-tab').disabled = draft.length <= 1;
@@ -515,24 +574,59 @@ function render() {
   get('add-tab').disabled = draft.length >= 10;
   addProfile.disabled = draft.length >= 10;
   renderTabs();
-  cards.replaceChildren(...cardsInOrder.map((item, i) => {
+  renderWidgetList();
+  renderPreview();
+  renderGrid();
+  if (editor.dataset.mode === 'edit') renderCatalog();
+  updateToolbar();
+}
+
+function widgetListIcon(widget) {
+  const icon = document.createElement('span');
+  icon.className = 'catalog-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  if (widget.logo) {
+    const image = document.createElement('img');
+    image.alt = '';
+    image.src = widget.logo;
+    icon.append(image);
+  } else if (widget.shortcutIcon || widget.icon) {
+    icon.innerHTML = shortcutIcon(widget.shortcutIcon ?? widget.icon);
+  } else {
+    icon.textContent = ({ clock: '◷', meter: '▥', network: '↕', codexLimits: '◔', nowplaying: '♪', volumeDial: '◉', volumeSlider: '↔' })[widget.type] ?? '□';
+  }
+  return icon;
+}
+
+function renderWidgetList() {
+  const page = tab();
+  const equalSize = page.id === 'apps';
+  const cardsInOrder = equalSize ? appsOrder(page, editableGrid(page).items) : page.widgets;
+  cards.replaceChildren(...cardsInOrder.map((item) => {
     const row = document.createElement('li');
     const name = document.createElement('span');
     name.textContent = item.custom?.label || CATALOG.get(item.key).label;
-    row.append(name);
-    if (refined) {
-      const width = document.createElement('select');
-      width.setAttribute('aria-label', 'Largura de ' + name.textContent);
-      width.append(option('Largura padrão', ''), option('Linha inteira', 0));
-      for (let n = 1; n <= gridColumns(refined); n++) width.append(option(n + (n === 1 ? ' coluna' : ' colunas'), n));
-      width.value = refined.widgets[i].span ?? '';
-      width.addEventListener('change', () => {
-        enableFineGrid(page);
-        item.span = width.value === '' ? null : Number(width.value);
-        render();
-      });
-      row.append(width);
-    }
+    const widget = CATALOG.get(item.key).widget;
+    const choose = button('', 'Selecionar widget', () => {
+      selectedWidget = item;
+      renderWidgetList();
+      renderGrid();
+      cards.querySelector('[aria-pressed="true"]')?.focus();
+    });
+    choose.className = 'widget-list-select';
+    choose.setAttribute('aria-pressed', String(selectedWidget === item));
+    choose.setAttribute('aria-label', 'Selecionar ' + name.textContent);
+    choose.append(widgetListIcon(widget), name);
+    row.append(choose);
+    if (selectedWidget !== item) return row;
+    const widgetSettings = document.createElement('section');
+    widgetSettings.className = 'widget-settings';
+    row.append(widgetSettings);
+    const settingsTitle = document.createElement('h3');
+    settingsTitle.textContent = 'Ajustes de ' + name.textContent;
+    const controls = document.createElement('div');
+    controls.className = 'widget-settings-controls';
+    widgetSettings.append(settingsTitle, controls);
     const target = document.createElement('select');
     target.setAttribute('aria-label', 'Mover ' + name.textContent + ' para outra aba');
     target.append(option('Mover para…', ''));
@@ -543,20 +637,23 @@ function render() {
     target.addEventListener('change', () => {
       if (!target.value) return;
       const destination = draft.find((other) => other.id === target.value);
+      const toApps = destination.id === 'apps';
+      const sourceSize = equalSize ? newWidget(item.key) : refineGrid(page).widgets[page.widgets.indexOf(item)];
+      const moved = toApps ? { ...item, span: null } : { ...item, ...sourceSize };
+      delete moved.position;
+      if (toApps) delete moved.rows;
+      if (!toApps && !fitNewWidget(destination, moved)) {
+        target.value = '';
+        return;
+      }
       if (equalSize) applyAppsOrder(page, editableGrid(page).items);
       else enableFineGrid(page);
-      const toApps = destination.id === 'apps';
       if (toApps) applyAppsOrder(destination, editableGrid(destination).items);
-      else enableFineGrid(destination);
       page.widgets.splice(page.widgets.indexOf(item), 1);
-      delete item.position;
-      const moved = toApps ? { key: item.key, span: null } : equalSize ? newWidget(item.key) : item;
-      if (item.monitor) moved.monitor = item.monitor;
       destination.widgets.push(moved);
       selectedWidget = null;
       render();
     });
-    const widget = CATALOG.get(item.key).widget;
     if (supportsAppMonitor(widget)) {
       const monitor = document.createElement('select');
       monitor.setAttribute('aria-label', 'Monitor de destino de ' + name.textContent);
@@ -568,7 +665,7 @@ function render() {
         else delete item.monitor;
         updateToolbar();
       });
-      row.append(monitor);
+      controls.append(monitor);
     }
     if (widget.action === 'custom-shortcut') {
       const nameInput = document.createElement('input');
@@ -588,26 +685,25 @@ function render() {
         destination.placeholder = { site:'https://exemplo.com', folder:'C:\\Projetos', app:'ex.: discord', keys:'ex.: CTRL + SHIFT + M' }[kind.value];
         item.custom = { label: nameInput.value, kind: kind.value, target: destination.value };
         name.textContent = nameInput.value || 'Atalho personalizado';
+        choose.setAttribute('aria-label', 'Selecionar ' + name.textContent);
+        settingsTitle.textContent = 'Ajustes de ' + name.textContent;
         renderGrid();
         updateToolbar();
       }
       destination.placeholder = { site:'https://exemplo.com', folder:'C:\\Projetos', app:'ex.: discord', keys:'ex.: CTRL + SHIFT + M' }[kind.value];
       for (const field of [nameInput, kind, destination]) field.addEventListener('input', update);
-      row.append(nameInput, kind, destination);
+      controls.append(nameInput, kind, destination);
     }
-    row.append(target, button('Remover', 'Remover ' + name.textContent, () => removeWidget(item)));
+    controls.append(target, button('Remover', 'Remover ' + name.textContent, () => removeWidget(item)));
     return row;
   }));
-  renderPreview();
-  renderGrid();
-  if (editor.dataset.mode === 'edit') renderCatalog();
-  updateToolbar();
 }
 
 function removeWidget(item) {
   const page = tab();
   if (!page.widgets.includes(item)) return;
   if (page.id === 'apps') applyAppsOrder(page, editableGrid(page).items);
+  else enableFineGrid(page);
   page.widgets.splice(page.widgets.indexOf(item), 1);
   if (selectedWidget === item) selectedWidget = null;
   render();

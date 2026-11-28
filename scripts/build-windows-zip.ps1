@@ -48,6 +48,16 @@ try {
     foreach ($name in @('server', 'public', 'package.json', 'package-lock.json')) {
         Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage -Recurse
     }
+    $privateFiles = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force |
+        Where-Object {
+            $_.Name -match '^(?:\.env(?:\..*)?|config\.json|pareamento\.txt|adbkey(?:\.pub)?)$' -or
+            $_.Name -match '^abrir-[0-9a-f]{64}\.ticket$' -or
+            $_.Name -match '(?:\.local\.json(?:\..*)?|\.(?:log|jks|keystore|p12|pfx|pem))$' -or
+            $_.DirectoryName -match '[\\/](?:Spotify|data|logs|backups)(?:[\\/]|$)'
+        })
+    if ($privateFiles.Count -gt 0) {
+        throw 'O pacote contem arquivos com nomes reservados para dados locais ou chaves.'
+    }
     Copy-Item -LiteralPath $nodeExe -Destination $stage
     Copy-Item -LiteralPath (Join-Path $nodeHome 'LICENSE') -Destination (Join-Path $stage 'LICENSE-Node.js.txt')
 

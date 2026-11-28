@@ -4,6 +4,7 @@ import { config } from './data.js';
 
 const run = promisify(execFile);
 let adbStarted = false;
+let openedOnConnection = false;
 
 async function adb(args, timeout) {
   const { stdout } = await run(config.adbPath || 'adb.exe', args, { windowsHide: true, timeout });
@@ -23,6 +24,7 @@ export async function checkUsbTunnel(port) {
       .find((parts) => parts.at(-2) === endpoint);
     if (existing) return existing.at(-1) === endpoint ? 'ready' : 'conflict';
     await adb(['-d', 'reverse', '--no-rebind', endpoint, endpoint], 3500);
+    openedOnConnection = false;
     return 'ready';
   } catch (error) {
     if (error.code === 'ENOENT') {
@@ -64,6 +66,19 @@ export function watchUsbTunnel(port) {
     usbStatus = { state, message: messages[state] };
     if (state !== lastState) console.log(`[USB] ${messages[state]}`);
     lastState = state;
+    if (['disconnected', 'unauthorized', 'multiple'].includes(state)) openedOnConnection = false;
+    if (state === 'ready' && config.androidAutoOpen && !openedOnConnection) {
+      openedOnConnection = true;
+      try {
+        const apk = await adb(['-d', 'shell', 'pm', 'path', 'app.deskdeck.panel'], 3500);
+        if (apk.includes('package:')) {
+          await adb(['-d', 'shell', 'am', 'start', '-n', 'app.deskdeck.panel/.MainActivity'], 5000);
+        }
+      } catch {
+        console.warn('[USB] Não foi possível abrir o aplicativo no Android.');
+      }
+    }
+    if (stopped) return;
     timer = setTimeout(check, 4000);
     timer.unref();
   }

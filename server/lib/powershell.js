@@ -67,6 +67,7 @@ export function createPowerShellSession() {
 
   // Roda um script no PowerShell persistente e devolve o texto que ele imprimir
   function runPowerShell(script, timeoutMs = 15000) {
+    if (pending.size >= 32) return Promise.reject(new Error('Fila do PowerShell cheia'));
     if (!session) session = startSession();
     const proc = session;
     const id = nextId++;

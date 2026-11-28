@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiRoutes } from './api.js';
+import { hasLocalHost, hasLocalOrigin } from './local-request.js';
+import { isPaired, pairingRoute, pairingShortcutRoute, pairingUsbRoute } from './pairing.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MIME = {
@@ -15,23 +17,59 @@ const MIME = {
 };
 
 export function createStaticHandler() {
-  return (req, res) => {
-    const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  return async (req, res) => {
+    if (!hasLocalHost(req) || (!['GET', 'HEAD'].includes(req.method) && !hasLocalOrigin(req))) {
+      res.writeHead(403);
+      return res.end();
+    }
+    let urlPath;
+    try {
+      urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (urlPath.includes(String.fromCharCode(0))) throw new Error();
+    } catch {
+      res.writeHead(400);
+      return res.end();
+    }
 
     // Rotas de API (ex.: capa do álbum) vêm antes dos arquivos estáticos
-    if (Object.hasOwn(apiRoutes, urlPath)) return apiRoutes[urlPath](req, res);
+    if (urlPath === '/api/health' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end('{"ready":true}');
+    }
+    if (urlPath === '/api/pairing') return pairingRoute(req, res);
+    if (urlPath === '/api/pairing/open') return pairingShortcutRoute(req, res);
+    const pairingAction = /^\/api\/pairing\/usb\/(request|status|approve|redeem|deny|cancel)$/.exec(urlPath)?.[1];
+    if (pairingAction) return pairingUsbRoute(req, res, pairingAction);
+    if (Object.hasOwn(apiRoutes, urlPath)) {
+      if (!isPaired(req)) { res.writeHead(401, { 'Cache-Control': 'no-store' }); return res.end(); }
+      try { return await apiRoutes[urlPath](req, res); }
+      catch {
+        if (!res.headersSent) res.writeHead(500);
+        return res.end();
+      }
+    }
 
     const rel = urlPath === '/' ? '/index.html' : urlPath === '/editor' ? '/editor.html' : urlPath;
     const file = path.normalize(path.join(PUBLIC_DIR, rel));
 
     // impede acesso a arquivos fora de public/
-    if (!file.startsWith(PUBLIC_DIR)) { res.writeHead(403); return res.end('Proibido'); }
+    const isInside = (root, target) => {
+      const relative = path.relative(root, target);
+      return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+    };
+    if (!isInside(PUBLIC_DIR, file)) { res.writeHead(403); return res.end(); }
 
-    fs.readFile(file, (err, data) => {
+    const root = await fs.promises.realpath(PUBLIC_DIR).catch(() => null);
+    const target = await fs.promises.realpath(file).catch(() => null);
+    if (!root || !target) { res.writeHead(404); return res.end(); }
+    if (!isInside(root, target)) { res.writeHead(403); return res.end(); }
+    fs.readFile(target, (err, data) => {
       if (err) { res.writeHead(404); return res.end('Não encontrado'); }
       res.writeHead(200, {
         'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
         'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "frame-ancestors 'self'",
       });
       res.end(data);
     });

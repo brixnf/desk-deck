@@ -4,24 +4,50 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0d10">
-  <link rel="icon" href="/icon-192.png">
-  <link rel="stylesheet" href="/css/editor.css?v=83">
+  <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+  <script>
+    try { document.documentElement.dataset.editorTheme = localStorage.getItem('deskdeck.editor-theme') === 'light' ? 'light' : 'dark'; } catch {}
+  </script>
+  <link rel="stylesheet" href="/css/editor.css?v=103">
   <title>Editor de layout · DeskDeck</title>
 </head>
 <body>
   <header class="top">
-    <div><a href="/">DeskDeck</a><h1>Editor de layout</h1></div>
+    <div>
+      <a class="editor-brand" href="/"><img src="/brand/icon-192.png" width="40" height="40" alt="">DeskDeck</a>
+      <h1>Editor de layout</h1>
+    </div>
     <div class="toolbar">
+      <label>Tema do editor
+        <select id="editor-theme"><option value="dark">Escuro</option><option value="light">Claro</option></select>
+      </label>
+      <details class="toolbar-menu">
+        <summary>Layout</summary>
+        <div>
       <button id="undo" disabled>Desfazer último salvamento</button>
       <button id="export-layout" type="button">Exportar layout</button>
       <button id="import-layout" type="button">Importar layout</button>
       <input id="layout-file" type="file" accept=".json,application/json" hidden>
       <button id="reset" disabled>Restaurar padrão</button>
+        </div>
+      </details>
       <button id="save" class="primary" disabled>Salvar layout</button>
     </div>
   </header>
   <p id="feedback" role="status">Carregando layout…</p>
   <p id="usb-diagnostic" class="preview-note">Verificando conexão USB…</p>
+  <details id="usb-pairing" class="panel audio-output-settings" hidden>
+    <summary>Autorizar celular</summary>
+    <p id="usb-pairing-status" class="preview-note" role="status"></p>
+    <button id="usb-pairing-approve" class="primary" type="button">Autorizar</button>
+    <button id="usb-pairing-deny" type="button">Recusar</button>
+  </details>
+  <details id="spotify-settings" class="panel audio-output-settings">
+    <summary>Spotify</summary>
+    <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
+    <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
+    <button id="spotify-disconnect" type="button" hidden>Desconectar Spotify</button>
+  </details>
   <main id="editor" data-mode="preview" hidden>
     <aside class="panel">
       <div class="heading"><h2>Abas</h2><button id="add-tab">Nova aba</button></div>
@@ -37,17 +63,17 @@
         </div>
       </header>
       <section id="edit-panel" aria-label="Editar widgets" hidden>
+        <div class="edit-device">
+          <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
+          <div class="edit-device-nav" aria-hidden="true">•••</div>
+        </div>
+        <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
         <div class="fields">
           <label>Nome da aba<input id="title" maxlength="32"></label>
           <button id="remove-tab">Remover aba</button>
           <button id="uniform-widgets" type="button">Uniformizar widgets</button>
           <button id="remove-widget" type="button" disabled>Remover widget</button>
         </div>
-        <div class="edit-device">
-          <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
-          <div class="edit-device-nav" aria-hidden="true">•••</div>
-        </div>
-        <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
         <details class="panel audio-output-settings" hidden>
           <summary>Configurar saídas de áudio</summary>
           <form id="audio-output-form" class="fields">
@@ -95,6 +121,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=83"></script>
+  <script type="module" src="/js/editor.js?v=104"></script>
 </body>
 </html>

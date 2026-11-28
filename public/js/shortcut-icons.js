@@ -6,6 +6,7 @@ const icons = {
   mute: speaker + '<path d="m16 9 5 6m0-6-5 6"/>',
   screenshot: '<path d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m12-4v3a1 1 0 0 1-1 1h-3"/><rect x="8" y="9" width="8" height="6" rx="1"/>',
   desktop: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/>',
+  splitWindows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
   replay: '<path d="M4 11a8 8 0 1 1 2 6M4 5v6h6m1-2 4 3-4 3z"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>',
   nightLight: '<path d="M20.5 15.3A8.8 8.8 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/><path d="M17 3v4m-2-2h4"/><path class="night-light-slash" d="m3 3 18 18"/>',

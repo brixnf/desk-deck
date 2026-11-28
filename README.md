@@ -24,9 +24,13 @@ Se preferir usar o **Windows PowerShell 5.1**, cole a linha abaixo. O comando ba
 2. Com o Desk Deck aberto no PC, conecte o celular com um cabo USB que transfira dados. Desbloqueie o aparelho e aceite o pedido de depuração para o seu PC.
 3. No navegador do celular, digite `http://127.0.0.1:3000`. Deixe o cabo conectado enquanto usa o painel.
 
-O painel abre no navegador. A compatibilidade com aparelhos a partir do Android 5 ainda está em validação.
+O painel abre no navegador. O Android 7 é a versão mínima pretendida. O teste em um aparelho com essa versão ainda está pendente.
 
 ### 3. Personalize o painel
+
+No primeiro acesso no PC, use **Abrir Desk Deck** no menu Iniciar. O atalho abre e autoriza o navegador com um convite local de uso único. Abra o editor, conecte o celular por USB e toque em **Vincular a este PC** no app Android. Confira se o número exibido no celular coincide com o do editor e clique em **Autorizar**. O pedido expira em dois minutos. O código de `%APPDATA%\DeskDeck\pareamento.txt` continua disponível para recuperação.
+
+Para revogar todos os acessos, pare o Desk Deck, apague apenas `pareamento.txt` e inicie o servidor novamente. Ele gera um novo código.
 
 No navegador do **PC**, entre no [editor do Desk Deck](http://127.0.0.1:3000/editor). Selecione uma aba, adicione ou mova os widgets e salve. A integração do Spotify é opcional. [Configurar o Spotify](SPOTIFY.md)
 
@@ -39,3 +43,11 @@ No navegador do **PC**, entre no [editor do Desk Deck](http://127.0.0.1:3000/edi
 Se o painel não abrir no celular, confira se ele abre no PC, se o Android autorizou a depuração e se o cabo transfere dados. No PC, o log padrão fica em `%APPDATA%\DeskDeck\deskdeck.log`.
 
 Para gerar o ZIP, testar em um Windows limpo ou acompanhar o que ainda falta validar, consulte o [roteiro de testes](docs/TESTAR-PACOTE.md).
+
+### Privacidade
+
+O painel envia dados do PC, como métricas, nomes de mídias e estados de áudio, aos clientes pareados. O layout e as configurações ficam no perfil do Windows. Cada navegador ou app Android também pode manter uma cópia do layout para uso sem conexão.
+
+O widget de clima consulta a Open-Meteo. A medição de latência usa `1.1.1.1`. A integração opcional com o Spotify consulta as playlists da conta autorizada. O widget de limites do Codex depende do executável do Codex instalado no PC.
+
+Use `-Purge` para apagar os dados no PC. Limpe os dados do site ou do app Android para remover a cópia naquele dispositivo. Se conectou o Spotify, você também pode revogar o acesso nas configurações da sua conta Spotify.

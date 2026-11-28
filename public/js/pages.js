@@ -19,7 +19,7 @@ export const PAGES = [
       { type: 'button', label: 'Volume −', action: 'volume', params: { key: 'down', steps: 5 }, shortcutIcon: 'volumeDown' },
       { type: 'button', label: 'Volume +', action: 'volume', params: { key: 'up', steps: 5 }, shortcutIcon: 'volumeUp' },
       { type: 'button', label: 'Captura de tela', action: 'screenshot', shortcutIcon: 'screenshot' },
-      { type: 'button', label: 'Área de trabalho', action: 'shortcut', params: { keys: ['WIN', 'D'] }, shortcutIcon: 'desktop' },
+      { type: 'button', label: 'Dividir telas', action: 'split-windows', shortcutIcon: 'splitWindows' },
       { type: 'button', label: 'Salvar replay', action: 'shortcut', params: { keys: ['ALT', 'F10'] }, shortcutIcon: 'replay' },
       { type: 'button', label: 'Bloquear PC', action: 'lock-pc', shortcutIcon: 'lock' },
       { type: 'button', label: 'Luz noturna', action: 'night-light', shortcutIcon: 'nightLight' },
@@ -57,6 +57,9 @@ export const PAGES = [
   {
     id: 'baterias',
     title: 'Baterias',
-    widgets: [{ type: 'batteries', source: 'batteries', wide: true }],
+    widgets: [
+      { type: 'batteries', source: 'batteries', wide: true },
+      { type: 'codexLimits', label: 'Limite do Codex', defaultSize: { span: 6, rows: 3 } },
+    ],
   },
 ];

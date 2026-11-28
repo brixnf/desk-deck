@@ -2,9 +2,15 @@ import { WebSocketServer } from 'ws';
 import { providers } from './providers/index.js';
 import { actions } from './actions/index.js';
 import { layoutStore } from './layout.js';
+import { hasLocalOrigin } from './local-request.js';
+import { isPaired } from './pairing.js';
 
 export function attachWebSocket(server) {
-  const wss = new WebSocketServer({ server });
+  const wss = new WebSocketServer({
+    server,
+    maxPayload: 8192,
+    verifyClient: ({ req }) => hasLocalOrigin(req) && isPaired(req),
+  });
 
   const broadcast = (msg) => {
     const text = JSON.stringify(msg);
@@ -24,16 +30,24 @@ export function attachWebSocket(server) {
   }
 
   wss.on('connection', (socket, req) => {
+    let windowStart = Date.now();
+    let count = 0;
+    socket.on('error', () => socket.terminate());
     console.log('Cliente conectado');
     layoutStore.read().then(({ revision }) => {
       if (socket.readyState === 1) socket.send(JSON.stringify({ type: 'layout', revision }));
     });
     socket.on('message', async (raw) => {
+      if (Date.now() - windowStart >= 1000) {
+        windowStart = Date.now();
+        count = 0;
+      }
+      if (++count > 40) return socket.close(1008);
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
-      if (msg.type !== 'action') return;
+      if (!msg || msg.type !== 'action' || typeof msg.id !== 'string') return;
 
-      const action = actions[msg.id];
+      const action = Object.hasOwn(actions, msg.id) ? actions[msg.id] : undefined;
       const respond = (ok, message) => {
         if (socket.readyState !== 1) return;
         const requestId = Number.isSafeInteger(msg.requestId) ? msg.requestId : undefined;
@@ -41,6 +55,10 @@ export function attachWebSocket(server) {
       };
       if (!action) {
         return respond(false, 'Ação desconhecida');
+      }
+      if (['list-split-windows', 'split-windows'].includes(msg.id) &&
+          req.headers.origin !== 'http://' + req.headers.host) {
+        return respond(false, 'Abra o painel do Desk Deck para organizar janelas.');
       }
       if (msg.id === 'custom-shortcut' &&
           (!['localhost:3000', '127.0.0.1:3000'].includes(req.headers.host) ||

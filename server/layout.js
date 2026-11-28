@@ -35,6 +35,11 @@ const priorShortcutDefaults = [
   [mic, mute, volumeDown, volumeUp, ...utilities],
   [mic, mute, volumeDown, volumeUp, ...utilities, switchOutput],
 ];
+const desktopWidget = { key: JSON.stringify(['button', null, null, 'shortcut', { keys: ['WIN', 'D'] }]) };
+for (const widgets of [defaultShortcuts, ...priorShortcutDefaults]) {
+  priorShortcutDefaults.push(widgets.map((widget) =>
+    CATALOG.get(widget.key).widget.action === 'split-windows' ? desktopWidget : widget));
+}
 
 function migrateSavedLayout(pages) {
   if (!Array.isArray(pages)) return pages;

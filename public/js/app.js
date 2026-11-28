@@ -1,11 +1,14 @@
 import { DEFAULT_LAYOUT, resolveLayout } from './layout.js';
-import { spotifyPlaylists } from './spotify.js';
+import { spotifyPlaylists } from './spotify.js?v=2';
 import { historyChart } from './history.js';
 import { weather } from './weather.js';
 import { shortcutIcon } from './shortcut-icons.js';
 import { mountCodexLimits } from './codex-limits.js';
 import { mountVolumeControl } from './volume-control.js';
 import { coverAccent } from './media-accent.js';
+import { ensurePaired } from './pairing.js?v=3';
+
+await ensurePaired({ offerUsb: window.parent === window });
 
 const previewMode = new URLSearchParams(location.search).get('preview') === 'editor' && window.parent !== window;
 if (previewMode) document.body.classList.add('layout-preview');
@@ -16,7 +19,156 @@ let ws;
 let nextRequestId = 0;
 let lastPcReply;
 let mediaSnapshot;
+let followSpotifyUntil = 0;
+document.addEventListener('spotify-playback-started', () => {
+  followSpotifyUntil = Date.now() + 10000;
+});
 let selectedMedia;
+
+const splitDialog = document.getElementById('split-windows');
+const openSplitPicker = splitDialog && createSplitPicker(splitDialog);
+
+function createSplitPicker(dialog) {
+  const form = dialog.querySelector('form');
+  const { first, second, direction } = form.elements;
+  const monitorsField = form.querySelector('.split-monitors');
+  const monitorChoices = monitorsField.querySelector('.split-choices');
+  const singleScreen = form.querySelector('.split-screen');
+  const preview = dialog.querySelector('.split-preview');
+  const status = dialog.querySelector('.split-status');
+  const apply = form.querySelector('[value="apply"]');
+  const refresh = form.querySelector('[data-split-refresh]');
+  const swap = form.querySelector('.split-swap');
+  let monitors = [];
+  let pending;
+  let feedback;
+
+  function updatePreview() {
+    const stacked = direction.value === 'stacked';
+    const screen = selectedMonitor();
+    preview.dataset.direction = direction.value;
+    preview.toggleAttribute('data-portrait', Boolean(screen && screen.height > screen.width));
+    preview.style.setProperty('--screen-ratio', screen ? screen.width / screen.height : 16 / 9);
+    dialog.querySelector('[data-split-first]').textContent = stacked ? 'Em cima' : 'Esquerda';
+    dialog.querySelector('[data-split-second]').textContent = stacked ? 'Embaixo' : 'Direita';
+    for (const select of [first, second]) {
+      select.previousElementSibling.textContent = select.selectedOptions[0]?.textContent ?? 'Escolher janela';
+    }
+  }
+
+  function selectedMonitor() {
+    return monitors.length === 1 ? monitors[0] : monitors.find(({ id }) => id === form.elements.monitor?.value);
+  }
+
+  function suggestDirection() {
+    const monitor = selectedMonitor();
+    direction.value = monitor && monitor.height > monitor.width ? 'stacked' : 'side-by-side';
+  }
+
+  function updateControls() {
+    refresh.disabled = Boolean(pending);
+    swap.disabled = Boolean(pending) || !first.value || !second.value || first.value === second.value;
+    apply.disabled = swap.disabled || !selectedMonitor();
+    for (const [select, other] of [[first, second], [second, first]]) {
+      for (const option of select.options) option.disabled = Boolean(option.value && option.value === other.value);
+    }
+  }
+
+  function request(id, params, message) {
+    pending = ++nextRequestId;
+    status.textContent = message;
+    if (!send({ type: 'action', id, params, requestId: pending })) {
+      pending = undefined;
+      status.textContent = 'PC desconectado.';
+    }
+    updateControls();
+  }
+
+  function load() {
+    request('list-split-windows', undefined, 'Buscando monitores e janelas abertas…');
+  }
+
+  function setOptions(select, entries, placeholder) {
+    const previous = select.value;
+    select.replaceChildren(...(placeholder ? [new Option(placeholder, '')] : []),
+      ...entries.map(({ label, id }) => new Option(label, id)));
+    if (entries.some(({ id }) => id === previous)) select.value = previous;
+  }
+
+  form.addEventListener('change', (event) => {
+    if (event.target.name === 'monitor') suggestDirection();
+    updatePreview();
+    updateControls();
+  });
+  swap.addEventListener('click', () => {
+    const previous = first.value;
+    first.value = second.value;
+    second.value = previous;
+    updatePreview();
+    updateControls();
+  });
+  refresh.addEventListener('click', load);
+  form.querySelector('[data-split-cancel]').addEventListener('click', () => dialog.close());
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (apply.disabled) return;
+    const params = Object.fromEntries(new FormData(form));
+    request('split-windows', { ...params, monitor: selectedMonitor().id, percent: 50 }, 'Organizando janelas…');
+  });
+  dialog.addEventListener('close', () => { pending = undefined; });
+  bus.addEventListener('status', ({ detail }) => {
+    if (detail !== 'offline' || !dialog.open || pending === undefined) return;
+    pending = undefined;
+    status.textContent = 'Conexão interrompida. Atualize a lista para tentar novamente.';
+    updateControls();
+  });
+  bus.addEventListener('action_result', ({ detail }) => {
+    if (!dialog.open || pending === undefined || detail.requestId !== pending) return;
+    pending = undefined;
+    if (!detail.ok) {
+      status.textContent = detail.message;
+    } else if (detail.id === 'split-windows') {
+      dialog.close();
+      feedback(true, detail.message);
+    } else {
+      const previousMonitor = selectedMonitor()?.id;
+      monitors = [...detail.message.monitors].sort((a, b) => Number(b.primary) - Number(a.primary));
+      const active = monitors.some(({ id }) => id === previousMonitor) ? previousMonitor : monitors[0]?.id;
+      monitorsField.hidden = monitors.length < 2;
+      singleScreen.hidden = monitors.length !== 1;
+      if (monitors.length === 1) {
+        singleScreen.textContent = `Monitor conectado · ${monitors[0].width} × ${monitors[0].height}`;
+      }
+      monitorChoices.replaceChildren(...monitors.map((item, index) => {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = 'monitor';
+        input.value = item.id;
+        input.checked = item.id === active;
+        const glyph = document.createElement('span');
+        glyph.className = 'split-glyph';
+        glyph.toggleAttribute('data-vertical', item.height > item.width);
+        glyph.setAttribute('aria-hidden', 'true');
+        label.append(input, glyph, item.primary ? 'Principal' : 'Monitor ' + (index + 1));
+        return label;
+      }));
+      if (active !== previousMonitor) suggestDirection();
+      const windows = detail.message.windows.map(({ id, title }) => ({ id, label: title }));
+      for (const select of [first, second]) setOptions(select, windows, 'Escolher janela');
+      status.textContent = windows.length < 2 ? 'Abra pelo menos duas janelas no Windows e atualize a lista.' : '';
+    }
+    updatePreview();
+    updateControls();
+  });
+
+  updatePreview();
+  return (onFeedback) => {
+    feedback = onFeedback;
+    dialog.showModal();
+    load();
+  };
+}
 
 function send(msg) {
   if (ws?.readyState !== 1) return false;
@@ -77,6 +229,13 @@ const mediaPicker = document.getElementById('media-picker');
 
 function publishMedia() {
   const sessions = mediaSnapshot.sessions ?? [];
+  if (Date.now() < followSpotifyUntil) {
+    const spotify = sessions.find(({ app, status }) => appName(app) === 'Spotify' && status === 'Playing');
+    if (spotify) {
+      selectedMedia = spotify.sessionId;
+      followSpotifyUntil = 0;
+    }
+  }
   const session = sessions.find(({ sessionId }) => sessionId === selectedMedia);
   if (!session) selectedMedia = undefined;
   if (sessions.length < 2 && mediaPicker.open) mediaPicker.close();
@@ -392,6 +551,10 @@ const widgets = {
       navigator.vibrate?.(15);
     }
     el.addEventListener('click', () => {
+      if (cfg.action === 'split-windows') {
+        openSplitPicker(feedback);
+        return;
+      }
       if (cfg.monitor !== 'ask') {
         const params = { ...cfg.params };
         if (cfg.monitor) params.monitor = cfg.monitor;
@@ -630,7 +793,17 @@ function renderPages() {
       el.style.setProperty('--slot-row', `${cfg.position.row} / span ${cfg.position.height}`);
       el.style.setProperty('--slot-column', `${cfg.position.column} / span ${cfg.position.width}`);
       if (previewMode && cfg.type === 'spotifyPlaylists') {
-        el.innerHTML = '<h2>Minhas playlists</h2><p class="small">Prévia do Spotify</p>';
+        el.innerHTML = `
+          <header class="playlist-header">
+            <h2>Minhas playlists</h2>
+            <img src="/spotify-logo.png" alt="Spotify" width="74">
+          </header>
+          <p class="small">Exemplos de playlists</p>
+          <div class="playlist-list">
+            <div class="playlist-item"><span class="playlist-cover" aria-hidden="true"></span>Para trabalhar</div>
+            <div class="playlist-item"><span class="playlist-cover" aria-hidden="true"></span>Favoritas</div>
+            <div class="playlist-item"><span class="playlist-cover" aria-hidden="true"></span>Fim de semana</div>
+          </div>`;
       } else {
         const activate = widgets[cfg.type]?.(cfg, el, playConfig);
         if (cfg.type === 'spotifyPlaylists') {

@@ -4,6 +4,15 @@ Ideia para uma futura versão do Desk Deck. Permitir que cada pessoa escolha os 
 
 O site local de configuração também deverá permitir escolher a cidade exibida junto ao relógio e gerenciar conexões com outros aplicativos.
 
+## Abrir o painel no celular ao conectar por USB
+
+Adicionar uma opção para abrir o Desk Deck no Android assim que o celular autorizado for conectado e o túnel USB estiver pronto. A ideia é dispensar a abertura manual do endereço no navegador.
+
+- Abrir o painel uma vez por conexão, inclusive quando o Desk Deck iniciar com o celular já plugado. As verificações periódicas do USB devem deixar a tela do celular como está.
+- Testar a opção desligada, a reconexão do cabo, o início com o Windows e o comportamento em um PC com PhoneBox instalado.
+
+[Referência do PhoneBox](https://github.com/ersinkoc/phonebox/blob/main/setup.ps1)
+
 ## Mídia e Apps
 
 A página Mídia mostra o que está tocando no PC e oferece controles de reprodução (anterior, play/pausa e próxima) e volume. Usar as sessões de mídia do Windows para atender aplicativos e sites como Spotify, YouTube, Twitch e Crunchyroll quando disponibilizarem uma sessão compatível. O botão para abrir o Spotify fica em Apps.

@@ -31,11 +31,44 @@ jobs:
         run: |
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $lock = Get-Content -Raw package-lock.json | ConvertFrom-Json -AsHashtable
-          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $lock.version -ne $version) {
-            throw 'A versao do package.json precisa ser X.Y.Z e corresponder ao package-lock.json.'
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$' -or
+              $lock.version -ne $version -or $lock.packages[''].version -ne $version) {
+            throw 'A versao do package.json precisa ser X.Y.Z ou X.Y.Z-rc.N e corresponder ao package-lock.json.'
           }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
             throw "A tag precisa ser v$version, conforme package.json."
+          }
+
+      - name: Gerar APK Android
+        env:
+          DESKDECK_ANDROID_KEYSTORE_BASE64: ${{ secrets.DESKDECK_ANDROID_KEYSTORE_BASE64 }}
+          DESKDECK_ANDROID_KEY_PASSWORD: ${{ secrets.DESKDECK_ANDROID_KEY_PASSWORD }}
+        run: |
+          $preview = (Get-Content -Raw package.json | ConvertFrom-Json).version -match '-rc\.'
+          if (-not $preview -and -not $env:DESKDECK_ANDROID_KEYSTORE_BASE64 -and -not $env:DESKDECK_ANDROID_KEY_PASSWORD) { return }
+          if (-not $preview -and (-not $env:DESKDECK_ANDROID_KEYSTORE_BASE64 -or -not $env:DESKDECK_ANDROID_KEY_PASSWORD)) {
+            throw 'Configure os dois segredos de assinatura do Android.'
+          }
+          $key = Join-Path $env:RUNNER_TEMP 'deskdeck-release.jks'
+          try {
+            if ($preview) {
+              $bytes = New-Object byte[] 32
+              $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+              try { $random.GetBytes($bytes) } finally { $random.Dispose() }
+              $env:DESKDECK_ANDROID_KEY_PASSWORD = [Convert]::ToBase64String($bytes)
+              & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -keystore $key -storetype PKCS12 -alias deskdeck -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=Desk Deck Preview' -storepass:env DESKDECK_ANDROID_KEY_PASSWORD
+              if ($LASTEXITCODE -ne 0) { throw 'Falha ao gerar a chave temporaria da pre-release.' }
+            } else {
+              [IO.File]::WriteAllBytes($key, [Convert]::FromBase64String($env:DESKDECK_ANDROID_KEYSTORE_BASE64))
+            }
+            if (-not (Test-Path "${env:ANDROID_HOME}\build-tools\35.0.0\aapt2.exe") -or
+                -not (Test-Path "${env:ANDROID_HOME}\platforms\android-35\android.jar")) {
+              & "${env:ANDROID_HOME}\cmdline-tools\latest\bin\sdkmanager.bat" 'platforms;android-35' 'build-tools;35.0.0'
+              if ($LASTEXITCODE -ne 0) { throw 'Falha ao preparar Android SDK.' }
+            }
+            .\scripts\build-android-apk.ps1 -Keystore $key
+          } finally {
+            if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
           }
 
       - name: Gerar ZIP e checksums.txt
@@ -62,15 +95,26 @@ jobs:
             $ready = $false
             for ($attempt = 0; $attempt -lt 30 -and -not $server.HasExited; $attempt++) {
               try {
-                $state = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:3000/api/layout' -TimeoutSec 2
-                if ($state.pages) { $ready = $true; break }
+                $state = Invoke-RestMethod -UseBasicParsing -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 2
+                if ($state.ready) { $ready = $true; break }
               } catch {
                 Start-Sleep -Milliseconds 500
               }
             }
-            if (-not $ready) { throw 'O servidor do pacote nao respondeu com um layout.' }
+            if (-not $ready) { throw 'O servidor do pacote nao indicou que estava pronto.' }
             $editor = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/editor' -TimeoutSec 5
             if ($editor.StatusCode -ne 200) { throw 'O editor do pacote nao abriu.' }
+            if ((Get-Content -LiteralPath (Join-Path $app 'package.json') -Raw | ConvertFrom-Json).version -match '-rc\.' -and
+                -not (Test-Path -LiteralPath (Join-Path $app 'android\DeskDeck.apk') -PathType Leaf)) {
+              throw 'A pre-release precisa incluir o APK de teste.'
+            }
+            $profile = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+            $pairing = (Get-Content -LiteralPath (Join-Path $env:DESKDECK_DATA 'pareamento.txt') -Raw).Trim()
+            $local = 'http://127.0.0.1:3000'
+            $headers = @{ Origin = $local; 'X-DeskDeck-Pairing' = $pairing }
+            $null = Invoke-WebRequest -UseBasicParsing -Uri "$local/api/pairing" -Method Post -Headers $headers -WebSession $profile
+            $layout = Invoke-RestMethod -UseBasicParsing -Uri "$local/api/layout" -WebSession $profile
+            if (-not $layout.pages) { throw 'O navegador pareado nao recebeu o layout.' }
             foreach ($file in @('config.json', 'deskdeck.log')) {
               if (-not (Test-Path -LiteralPath (Join-Path $env:DESKDECK_DATA $file) -PathType Leaf)) {
                 throw "O servidor nao criou $file na pasta de dados."
@@ -88,10 +132,18 @@ jobs:
           $setup = Get-Content -LiteralPath setup.ps1 -Raw
           $bat = Get-Content -LiteralPath instalar.bat -Raw
           $setupMarker = '$publishedRepository = ' + "''"
+          $versionMarker = '$publishedVersion = ' + "''"
           $batMarker = 'set "DESKDECK_RELEASE_REPOSITORY="'
-          if (-not $setup.Contains($setupMarker) -or -not $bat.Contains($batMarker)) { throw 'Marcador de repositorio ausente.' }
+          $tagMarker = 'set "DESKDECK_RELEASE_TAG="'
+          if (-not $setup.Contains($setupMarker) -or -not $setup.Contains($versionMarker) -or
+              -not $bat.Contains($batMarker) -or -not $bat.Contains($tagMarker)) { throw 'Marcador de release ausente.' }
           $setup = $setup.Replace($setupMarker, ('$publishedRepository = ' + "'$repo'"))
           $bat = $bat.Replace($batMarker, ('set "DESKDECK_RELEASE_REPOSITORY={0}"' -f $repo))
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+            $setup = $setup.Replace($versionMarker, ('$publishedVersion = ' + "'$tag'"))
+            $bat = $bat.Replace($tagMarker, ('set "DESKDECK_RELEASE_TAG={0}"' -f $tag))
+          }
           $setupPath = Join-Path (Resolve-Path -LiteralPath dist).ProviderPath 'setup.ps1'
           # Windows PowerShell recebe o asset como texto e precisa que comece sem BOM.
           [IO.File]::WriteAllText($setupPath, $setup, [Text.UTF8Encoding]::new($false))
@@ -132,5 +184,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create $env:GITHUB_REF_NAME 'dist/deskdeck-win-x64.zip' 'dist/checksums.txt' 'dist/setup.ps1' 'dist/instalar.bat' --repo $env:GITHUB_REPOSITORY --verify-tag --title "Desk Deck $env:GITHUB_REF_NAME" --generate-notes
+          $options = @('--generate-notes')
+          if ($env:GITHUB_REF_NAME -match '-rc\.') {
+            $options = @('--prerelease', '--latest=false', '--notes', 'Versao de teste para Windows 11 x64. O APK usa uma assinatura temporaria. Se houver um APK de teste anterior, desinstale-o antes de instalar o desta versao. Use Abrir Desk Deck para autorizar o navegador e vincule o celular pelo USB no editor.')
+          }
+          gh release create $env:GITHUB_REF_NAME 'dist/deskdeck-win-x64.zip' 'dist/checksums.txt' 'dist/setup.ps1' 'dist/instalar.bat' --repo $env:GITHUB_REPOSITORY --verify-tag --title "Desk Deck $env:GITHUB_REF_NAME" @options
           if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel publicar a release.' }

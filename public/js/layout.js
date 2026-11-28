@@ -26,6 +26,7 @@ const descriptions = {
   'microphone-mute': 'Alterna o mudo do microfone padrão de comunicação do Windows.',
   screenshot: 'Abre a ferramenta de recorte do Windows.',
   desktop: 'Mostra ou restaura a área de trabalho do Windows.',
+  splitWindows: 'Organiza duas janelas no monitor escolhido.',
   nightLight: 'Ativa ou desativa a Luz noturna do Windows.',
   audioOutput: 'Alterna entre as duas saídas de áudio escolhidas no editor.',
   batteries: 'Mostra a bateria dos periféricos compatíveis conectados ao PC.',
@@ -98,13 +99,13 @@ for (const widget of [
   registerWidget(systemSection, { ...widget, source: 'system', defaultSize: { span: 6, rows: 3 } });
 }
 registerWidget({ id: 'acoes', title: 'Atalhos' }, { type: 'button', label: 'Atalho personalizado', action: 'custom-shortcut' });
+registerWidget({ id: 'acoes', title: 'Atalhos' }, {
+  type: 'button', label: 'Área de trabalho', action: 'shortcut', params: { keys: ['WIN', 'D'] }, shortcutIcon: 'desktop',
+});
 registerWidget({ id: 'sistema', title: 'Início' }, { type: 'quickTimer', label: 'Timer rápido', defaultSize: { span: 6, rows: 3 } });
 registerWidget(soundboard, { type: 'button', label: 'Soundboard do Discord', action: 'discord-soundboard', shortcutIcon: 'soundpadFirst' });
 registerWidget({ id: 'acoes', title: 'Atalhos' }, {
   type: 'button', label: 'Mudo', action: 'volume', params: { key: 'mute' }, shortcutIcon: 'mute', muteSource: 'output',
-});
-registerWidget({ id: 'sistema', title: 'Início' }, {
-  type: 'codexLimits', label: 'Limite do Codex', defaultSize: { span: 6, rows: 3 },
 });
 registerWidget(soundboard, { type: 'button', label: 'Efeito 1', action: 'soundpad-play-first', shortcutIcon: 'soundpadFirst' });
 registerWidget(soundboard, { type: 'button', label: 'Parar efeito', action: 'soundpad-stop', shortcutIcon: 'soundpadStop' });
@@ -121,7 +122,7 @@ const defaultPlacements = {
   sistema: [[1, 1, 6, 6], [1, 7, 3, 3], [1, 10, 3, 3], [4, 7, 3, 3], [4, 10, 3, 3]],
   acoes: Array.from({ length: 9 }, (_, index) => [1 + Math.floor(index / 3) * 2, index % 3 + 1, 1, 2]),
   midia: [[1, 1, 6, 6], [1, 7, 2, 3], [1, 9, 2, 3], [1, 11, 2, 3], [4, 7, 6, 3], [7, 1, 12, 1]],
-  baterias: [[1, 1, 12, 6]],
+  baterias: [[1, 7, 6, 6], [1, 1, 6, 6]],
 };
 
 function defaultGrid(page) {

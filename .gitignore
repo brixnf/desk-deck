@@ -12,6 +12,8 @@
 *.local.json
 *.local.json.*.tmp
 *.log
+pareamento.txt
+abrir-*.ticket
 .env
 .env.*
 !.env.example
@@ -20,3 +22,5 @@
 *.jks
 *.keystore
 *.p12
+/android/build/
+/android/DeskDeck.apk

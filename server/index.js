@@ -6,6 +6,7 @@ import { format } from 'node:util';
 import { dataDir, loadData, prepareDataDirectory } from './data.js';
 import { warmUp } from './lib/keys.js';
 import { watchUsbTunnel } from './usb-tunnel.js';
+import { loadPairing } from './pairing.js';
 
 const HOST = '127.0.0.1';
 const PORT = 3000;
@@ -43,6 +44,7 @@ try {
   await prepareDataDirectory();
   enableFileLogging();
   await loadData();
+  loadPairing();
 
   const [{ createStaticHandler }, { attachWebSocket }] = await Promise.all([
     import('./http.js'),

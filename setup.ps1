@@ -5,7 +5,8 @@ Instala, atualiza, repara ou desinstala o Desk Deck para a conta atual.
 .DESCRIPTION
 Sem parametros, consulta a release mais recente. Use -Version para escolher
 uma tag. -Yes ativa o inicio automatico sem perguntar, -NoAutostart o remove
-e -NoStart deixa o servidor parado. -Uninstall preserva os dados; -Purge
+e -NoStart deixa o servidor parado. -InstallAndroid instala o APK no Android
+autorizado conectado e ativa a abertura via USB. -Uninstall preserva os dados; -Purge
 tambem remove os dados do Desk Deck. -DryRun mostra o plano sem gravar arquivos.
 #>
 [CmdletBinding()]
@@ -13,6 +14,7 @@ param(
     [switch]$Yes,
     [switch]$NoAutostart,
     [switch]$NoStart,
+    [switch]$InstallAndroid,
     [string]$Version,
     [switch]$Uninstall,
     [switch]$Purge,
@@ -23,8 +25,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $publishedRepository = ''
+$publishedVersion = ''
 if (-not $Repository) { $Repository = $publishedRepository }
 if (-not $Repository) { $Repository = $env:DESKDECK_REPO }
+if (-not $Version) { $Version = $publishedVersion }
 $zipName = 'deskdeck-win-x64.zip'
 $root = Join-Path $env:LOCALAPPDATA 'DeskDeck'
 $app = Join-Path $root 'app'
@@ -54,6 +58,32 @@ param(
 $ErrorActionPreference = 'Stop'
 $node = Join-Path $AppDirectory 'node.exe'
 $entry = Join-Path $AppDirectory 'server\index.js'
+function Open-DeskDeckBrowser {
+    $bytes = New-Object byte[] 32
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $random.GetBytes($bytes)
+        $ticket = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+        $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($ticket))).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $random.Dispose()
+        $sha.Dispose()
+    }
+    $cutoff = [DateTime]::UtcNow.AddMinutes(-2)
+    Get-ChildItem -LiteralPath $DataDirectory -Filter 'abrir-*.ticket' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -cmatch '^abrir-[0-9a-f]{64}\.ticket$' -and $_.LastWriteTimeUtc -lt $cutoff } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+    $file = Join-Path $DataDirectory ('abrir-' + $hash + '.ticket')
+    $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    $stream.Dispose()
+    try {
+        Start-Process ('http://127.0.0.1:3000/#deskdeck-open=' + $ticket)
+    } catch {
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        throw
+    }
+}
 $commandTail = [regex]::Escape('"' + $entry + '"') + '\s*$'
 $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'node.exe'" |
     Where-Object { $_.ExecutablePath -ieq $node -and $_.CommandLine -match $commandTail })
@@ -81,18 +111,23 @@ if ($processes.Count) {
         $env:DESKDECK_DATA = $previousData
     }
 }
+$ready = $false
 for ($i = 0; $i -lt 25 -and -not $server.HasExited; $i++) {
     try {
-        $state = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/layout' -UseBasicParsing -TimeoutSec 1
+        $state = Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -UseBasicParsing -TimeoutSec 1
         $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
-        if ($state.pages -and $listener.OwningProcess -contains $server.Id) {
-            if ($Action -eq 'Open') { Start-Process 'http://127.0.0.1:3000/' }
-            return
+        if ($state.ready -and $listener.OwningProcess -contains $server.Id) {
+            $ready = $true
+            break
         }
     } catch {
         # A porta pode estar abrindo. Tenta novamente enquanto o processo estiver ativo.
     }
     Start-Sleep -Milliseconds 400
+}
+if ($ready) {
+    if ($Action -eq 'Open') { Open-DeskDeckBrowser }
+    return
 }
 throw ('O servidor nao iniciou em 127.0.0.1:3000. Se houver outro Desk Deck aberto, pare-o. Confira o log em ' + $DataDirectory)
 '@
@@ -129,9 +164,10 @@ function Read-Config {
     return $config
 }
 
-function Save-AdbPath($Config, [string]$Adb, [string]$Id) {
-    if ([string]$Config.adbPath -ceq $Adb) { return }
+function Save-AdbPath($Config, [string]$Adb, [string]$Id, [bool]$EnableAndroid) {
+    if ([string]$Config.adbPath -ceq $Adb -and (-not $EnableAndroid -or $Config.androidAutoOpen -eq $true)) { return }
     $Config | Add-Member -MemberType NoteProperty -Name adbPath -Value $Adb -Force
+    if ($EnableAndroid) { $Config | Add-Member -MemberType NoteProperty -Name androidAutoOpen -Value $true -Force }
     New-Item -ItemType Directory -Path $data -Force | Out-Null
     $stagedConfig = Join-Path $data "config.json.$Id.tmp"
     $backupConfig = Join-Path $data "config.json.$Id.bak"
@@ -162,7 +198,9 @@ function Get-ReleaseTag {
         throw 'Informe -Repository usuario/desk-deck ou baixe o setup.ps1 da pagina Releases.'
     }
     if ($Version) {
-        if ($Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Use -Version X.Y.Z ou -Version vX.Y.Z.' }
+        if ($Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[1-9][0-9]*)?$') {
+            throw 'Use -Version X.Y.Z ou -Version X.Y.Z-rc.N.'
+        }
         return ('v' + $Version.TrimStart('v', 'V'))
     }
     $release = Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/$Repository/releases/latest" -TimeoutSec 30
@@ -226,9 +264,12 @@ function Remove-DeskDeck {
         if ($data -ieq $defaultData) {
             Remove-OwnedDirectory $env:APPDATA 'DeskDeck'
         } else {
-            foreach ($file in @('config.json', 'layout.local.json', 'audio-output.local.json', 'deskdeck.log', '.migration-v1')) {
+            foreach ($file in @('config.json', 'layout.local.json', 'audio-output.local.json', 'deskdeck.log', '.migration-v1', 'pareamento.txt')) {
                 Remove-IfPresent (Join-Path $data $file)
             }
+            Get-ChildItem -LiteralPath $data -Filter 'abrir-*.ticket' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -cmatch '^abrir-[0-9a-f]{64}\.ticket$' } |
+                ForEach-Object { Remove-IfPresent $_.FullName }
             Remove-SpotifyTokens (Join-Path $data 'Spotify')
         }
         # Evita importar de novo a copia dos tokens da versao antiga.
@@ -257,6 +298,7 @@ function Install-DeskDeck {
         elseif ($Yes) { Write-Host 'Ativar inicio automatico.' }
         else { Write-Host 'Perguntar sobre inicio automatico.' }
         if (-not $NoStart) { Write-Host 'Iniciar o servidor sem janela.' }
+        if ($InstallAndroid) { Write-Host 'Instalar no Android se a release incluir o APK.' }
         Write-Host 'Simulacao concluida.'
         return
     }
@@ -342,7 +384,19 @@ function Install-DeskDeck {
             throw
         }
         Remove-OwnedDirectory $root $previousName
-        Save-AdbPath $config $adb $id
+        $apk = Join-Path $app 'android\DeskDeck.apk'
+        $androidInstalled = $false
+        if (Test-Path -LiteralPath $apk -PathType Leaf) {
+            $installOnPhone = $InstallAndroid -or (-not $Yes -and (Read-Host 'Instalar no Android conectado e abrir o app ao conectar por USB? [s/N]') -match '^(s|sim)$')
+            if ($installOnPhone) {
+                & (Join-Path $app 'node.exe') (Join-Path $app 'server\install-android.js') $adb
+                $androidInstalled = $LASTEXITCODE -eq 0
+                if (-not $androidInstalled) { Write-Warning 'Instalacao no celular falhou. Conecte um unico Android autorizado e tente novamente.' }
+            }
+        } elseif ($InstallAndroid) {
+            Write-Warning 'Esta release nao inclui o APK do Desk Deck.'
+        }
+        Save-AdbPath $config $adb $id $androidInstalled
         [IO.File]::WriteAllText($controlPath, $controlSource, [Text.Encoding]::ASCII)
         Set-Shortcut $openLink 'Open'
         Set-Shortcut $stopLink 'Stop'

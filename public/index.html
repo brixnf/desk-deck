@@ -9,10 +9,11 @@
       location.replace('http://localhost:3000/');
     }
   </script>
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest?v=2">
+  <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/brand/icon-192.png">
   <title>Desk Deck</title>
-  <link rel="stylesheet" href="/css/style.css?v=86">
+  <link rel="stylesheet" href="/css/style.css?v=92">
 </head>
 <body>
   <noscript>Abra o <a href="http://localhost:3000/">Desk Deck pelo servidor local</a> com JavaScript ativado.</noscript>
@@ -39,6 +40,34 @@
       <button value="cancel" autofocus>Cancelar</button>
     </form>
   </dialog>
+  <dialog id="split-windows" class="deck-picker" aria-labelledby="split-windows-title">
+    <form method="dialog">
+      <h2 id="split-windows-title">Dividir telas</h2>
+      <fieldset class="split-monitors" hidden>
+        <legend>Monitor</legend>
+        <div class="split-choices"></div>
+      </fieldset>
+      <p class="split-screen" hidden></p>
+      <fieldset class="split-layouts">
+        <legend>Divisão</legend>
+        <div class="split-choices">
+          <label><input type="radio" name="direction" value="side-by-side" checked><span class="split-glyph" aria-hidden="true"></span>Lado a lado</label>
+          <label><input type="radio" name="direction" value="stacked"><span class="split-glyph" aria-hidden="true"></span>Em cima e embaixo</label>
+        </div>
+      </fieldset>
+      <div class="split-preview">
+        <label><span data-split-first>Esquerda</span><strong aria-hidden="true"></strong><select name="first" required></select></label>
+        <label><span data-split-second>Direita</span><strong aria-hidden="true"></strong><select name="second" required></select></label>
+      </div>
+      <button type="button" class="split-swap" disabled>⇄ Inverter janelas</button>
+      <p class="split-status" role="status"></p>
+      <div class="split-buttons">
+        <button type="button" data-split-refresh>Atualizar</button>
+        <button type="button" data-split-cancel>Cancelar</button>
+        <button value="apply" disabled>Aplicar</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="media-picker" class="deck-picker" aria-labelledby="media-picker-title">
     <h2 id="media-picker-title">Fonte de mídia</h2>
     <div class="deck-picker-options"></div>
@@ -47,9 +76,12 @@
   <dialog id="page-picker" class="deck-picker" aria-labelledby="page-picker-title">
     <h2 id="page-picker-title">Abas do Desk Deck</h2>
     <div class="deck-picker-options"></div>
-    <form method="dialog"><button type="submit">Fechar</button></form>
+    <form method="dialog">
+      <a class="btn" href="/editor">Editar layout</a>
+      <button type="submit">Fechar</button>
+    </form>
   </dialog>
-  <script type="module" src="/js/app.js?v=86"></script>
+  <script type="module" src="/js/app.js?v=96"></script>
   <script type="module" src="/js/pwa.js"></script>
 </body>
 </html>

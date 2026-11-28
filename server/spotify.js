@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { config, dataDir } from './data.js';
 import { runPowerShell } from './lib/powershell.js';
+import { protect, unprotect } from './lib/dpapi.js';
 
 const clientId = (process.env.SPOTIFY_CLIENT_ID ?? config.spotifyClientId).trim();
 export const spotifyPlaylistsEnabled = /^[a-f0-9]{32}$/i.test(clientId ?? '');
@@ -10,6 +11,7 @@ const redirectUri = 'http://127.0.0.1:3000/api/spotify/callback';
 const tokenDir = path.join(dataDir, 'Spotify');
 const playlistId = /^[a-zA-Z0-9]{22}$/;
 const pageSize = 12;
+const playbackScopes = 'user-read-playback-state user-modify-playback-state';
 let token;
 let authorization;
 let queue = Promise.resolve();
@@ -41,15 +43,20 @@ async function saveToken(data, previousRefreshToken) {
     expires: Date.now() + data.expires_in * 1000,
   };
   if (typeof next.refresh !== 'string' || !next.refresh) throw new Error('Sessão incompleta.');
+  await writeToken(next);
+  token = next;
+}
+
+async function writeToken(next) {
+  const sealed = await protect(Buffer.from(JSON.stringify(next)));
   await mkdir(tokenDir, { recursive: true });
   const temporary = tokenPath() + '.tmp';
   try {
-    await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
+    await writeFile(temporary, JSON.stringify({ dpapi: sealed.toString('base64') }), { mode: 0o600 });
     await rename(temporary, tokenPath());
   } finally {
     await rm(temporary, { force: true });
   }
-  token = next;
 }
 
 async function clearToken() {
@@ -73,9 +80,15 @@ async function requestToken(params) {
 async function accessToken(force = false) {
   if (token === undefined) {
     try {
-      token = JSON.parse(await readFile(tokenPath(), 'utf8'));
-      if (!token?.access || !token?.refresh || !Number.isFinite(token.expires)) {
+      const stored = JSON.parse(await readFile(tokenPath(), 'utf8'));
+      const current = typeof stored?.dpapi === 'string'
+        ? JSON.parse((await unprotect(Buffer.from(stored.dpapi, 'base64'))).toString('utf8'))
+        : stored;
+      if (!current?.access || !current?.refresh || !Number.isFinite(current.expires)) {
         await clearToken();
+      } else {
+        if (current === stored) await writeToken(current);
+        token = current;
       }
     } catch (error) {
       if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
@@ -96,6 +109,34 @@ async function accessToken(force = false) {
 function json(res, status, body) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
+}
+
+async function spotifyRequest(endpoint, options = {}) {
+  let access = await accessToken();
+  if (!access) return null;
+  const send = (bearer) => fetch('https://api.spotify.com/v1' + endpoint, {
+    ...options,
+    headers: { ...options.headers, Authorization: 'Bearer ' + bearer },
+    signal: AbortSignal.timeout(8000),
+  });
+  let response = await send(access);
+  if (response.status === 401) {
+    access = await accessToken(true);
+    response = access ? await send(access) : null;
+  }
+  return response;
+}
+
+function trackFrom(entry) {
+  const track = entry?.item ?? entry?.track;
+  if (entry?.is_local || track?.is_local || track?.is_playable === false ||
+      !/^spotify:track:[A-Za-z0-9]{22}$/.test(track?.uri ?? '') ||
+      typeof track.name !== 'string') return null;
+  return {
+    uri: track.uri,
+    name: track.name,
+    artist: (track.artists ?? []).map(({ name }) => name).filter(Boolean).join(', '),
+  };
 }
 
 function route(method, handle, { callback = false, serial = true } = {}) {
@@ -123,9 +164,9 @@ function route(method, handle, { callback = false, serial = true } = {}) {
   };
 }
 
-function returnToDeck(res, origin, result) {
+function returnToDeck(res, origin, result, returnPath = '/') {
   res.writeHead(303, {
-    Location: origin + '/?spotify=' + result,
+    Location: origin + returnPath + '?spotify=' + result,
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
   });
@@ -133,14 +174,22 @@ function returnToDeck(res, origin, result) {
 }
 
 export const spotifyRoutes = {
+  '/api/spotify/status': route('GET', async (res) => {
+    json(res, 200, { enabled: true, connected: Boolean(await accessToken()) });
+  }),
+
   '/api/spotify/connect': route('POST', (res, params, origin) => {
+    if (origin !== 'http://127.0.0.1:3000') {
+      return json(res, 400, { message: 'No navegador do PC, abra http://127.0.0.1:3000 para conectar o Spotify.' });
+    }
     const verifier = randomBytes(32).toString('base64url');
     const state = randomBytes(32).toString('base64url');
-    authorization = { state, verifier, origin, expires: Date.now() + 10 * 60 * 1000 };
+    const returnPath = params.get('from') === 'editor' ? '/editor' : '/';
+    authorization = { state, verifier, returnPath, expires: Date.now() + 10 * 60 * 1000 };
     const url = new URL('https://accounts.spotify.com/authorize');
     url.search = new URLSearchParams({
       client_id: clientId, response_type: 'code', redirect_uri: redirectUri,
-      state, scope: 'playlist-read-private playlist-read-collaborative',
+      state, scope: 'playlist-read-private playlist-read-collaborative ' + playbackScopes,
       code_challenge_method: 'S256',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     });
@@ -153,18 +202,18 @@ export const spotifyRoutes = {
       return returnToDeck(res, origin, 'expired');
     }
     authorization = undefined;
-    if (!params.get('code')) return returnToDeck(res, attempt.origin, 'cancelled');
+    if (!params.get('code')) return returnToDeck(res, origin, 'cancelled', attempt.returnPath);
     try {
       const data = await requestToken({
         grant_type: 'authorization_code', code: params.get('code'),
         redirect_uri: redirectUri, code_verifier: attempt.verifier,
       });
-      if (!data) return returnToDeck(res, attempt.origin, 'expired');
+      if (!data) return returnToDeck(res, origin, 'expired', attempt.returnPath);
       await saveToken(data);
       loadedPlaylists.clear();
-      returnToDeck(res, attempt.origin, 'connected');
+      returnToDeck(res, origin, 'connected', attempt.returnPath);
     } catch {
-      returnToDeck(res, attempt.origin, 'error');
+      returnToDeck(res, origin, 'error', attempt.returnPath);
     }
   }, { callback: true }),
 
@@ -232,6 +281,69 @@ export const spotifyRoutes = {
     });
     res.end(image);
   }, { serial: false }),
+
+  '/api/spotify/tracks': route('GET', async (res, params) => {
+    const id = params.get('id');
+    const offset = Number(params.get('offset') ?? 0);
+    if (!playlistId.test(id ?? '') || !loadedPlaylists.has(id) ||
+        !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) {
+      return json(res, 400, { message: 'Atualize a lista e selecione a playlist novamente.' });
+    }
+    const reply = await spotifyRequest(`/playlists/${id}/items?limit=${pageSize}&offset=${offset}`);
+    if (!reply) return json(res, 401, { message: 'Conecte sua conta Spotify novamente.' });
+    if (reply.status === 403) {
+      return json(res, 403, { message: 'O Spotify só libera as faixas de playlists que você criou ou em que colabora. Você pode abrir esta playlist no Spotify.' });
+    }
+    if (!reply.ok) throw new Error('Spotify indisponível.');
+    const data = await reply.json();
+    const items = data.items.flatMap((entry, index) => {
+      const track = trackFrom(entry);
+      return track ? [{ ...track, position: offset + index }] : [];
+    });
+    json(res, 200, {
+      items,
+      nextOffset: data.next && offset + pageSize <= 100000 ? offset + pageSize : null,
+      previousOffset: offset > 0 ? Math.max(0, offset - pageSize) : null,
+    });
+  }),
+
+  '/api/spotify/play': route('POST', async (res, params) => {
+    const id = params.get('id');
+    const uri = params.get('track');
+    const position = Number(params.get('position') ?? NaN);
+    if (!playlistId.test(id ?? '') || !loadedPlaylists.has(id) ||
+        !/^spotify:track:[A-Za-z0-9]{22}$/.test(uri ?? '') ||
+        !Number.isSafeInteger(position) || position < 0 || position > 100000) {
+      return json(res, 400, { message: 'Selecione uma faixa da playlist novamente.' });
+    }
+    const needsConsent = 'Reconecte o Spotify no editor e autorize o controle de reprodução.';
+    const devicesReply = await spotifyRequest('/me/player/devices');
+    if (!devicesReply || devicesReply.status === 403) return json(res, 403, { message: needsConsent });
+    if (!devicesReply.ok) throw new Error('Spotify indisponível.');
+    const { devices } = await devicesReply.json();
+    const computers = devices.filter(({ id, type, is_restricted }) => id && type === 'Computer' && !is_restricted);
+    const computer = computers.find(({ is_active }) => is_active) ?? (computers.length === 1 ? computers[0] : null);
+    if (!computer) {
+      return json(res, 409, {
+        message: 'Abra o Spotify no PC e selecione esse computador como dispositivo ativo no Spotify.',
+      });
+    }
+    const reply = await spotifyRequest(`/playlists/${id}/items?limit=1&offset=${position}`);
+    if (!reply || !reply.ok) return json(res, 409, { message: 'Não foi possível verificar a faixa. Atualize a playlist.' });
+    const { items } = await reply.json();
+    if (trackFrom(items?.[0])?.uri !== uri) {
+      return json(res, 409, { message: 'A playlist mudou. Volte e abra a playlist novamente.' });
+    }
+    const play = await spotifyRequest('/me/player/play?' + new URLSearchParams({ device_id: computer.id }), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context_uri: 'spotify:playlist:' + id, offset: { position } }),
+    });
+    if (!play || play.status === 403) return json(res, 403, { message: needsConsent });
+    if (play.status === 404) return json(res, 409, { message: 'O computador ficou indisponível no Spotify. Abra o Spotify no PC e tente novamente.' });
+    if (!play.ok) throw new Error('Não foi possível iniciar a reprodução.');
+    json(res, 200, { message: 'Reprodução iniciada no Spotify do computador.' });
+  }),
 
   '/api/spotify/open': route('POST', async (res, params) => {
     const id = params.get('id');
