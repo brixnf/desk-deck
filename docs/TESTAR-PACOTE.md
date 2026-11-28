@@ -28,12 +28,12 @@ if ($expected -ine "$actual  deskdeck-win-x64.zip") {
 $app = Join-Path $env:LOCALAPPDATA 'DeskDeck\app'
 Expand-Archive -LiteralPath $zip -DestinationPath $app
 Set-Location -LiteralPath $app
-.\node.exe .\server\index.js
+.\node.exe .\server\index.js --open
 ```
 
-4. No navegador do Sandbox, abra [o painel](http://127.0.0.1:3000/) e [o editor](http://127.0.0.1:3000/editor). Altere o nome de uma aba e salve.
+4. A partir da `v0.1.3-rc.2`, o navegador deve abrir o painel já autorizado. No mesmo navegador, abra o [editor](http://127.0.0.1:3000/editor), altere o nome de uma aba e salve. Na `v0.1.3-rc.1`, abra o painel manualmente e use o código de `pareamento.txt` na pasta de dados.
 5. Confira se `config.json`, `deskdeck.log` e `layout.local.json` apareceram em `%APPDATA%\DeskDeck`. Com o servidor já aberto, executar novamente `.\node.exe .\server\index.js` na pasta do app, em outra janela, deve informar que a porta 3000 está em uso.
-6. Volte à primeira janela e pressione **Ctrl+C**. Inicie novamente com `.\node.exe .\server\index.js` e confirme que o editor manteve a mudança.
+6. Volte à primeira janela e pressione **Ctrl+C**. Inicie novamente com `.\node.exe .\server\index.js --open` e confirme que o editor manteve a mudança.
 
 Esse roteiro testa o servidor e o painel sem instalação do Node.js. O ADB é necessário para conectar o celular via USB, e a instalação do APK deve ser validada com um aparelho Android físico.
 
@@ -126,6 +126,9 @@ Com o APK no ZIP, conecte um único Android autorizado para depuração USB e ac
 - [x] Atalho do Windows executado com o controle atualizado e um perfil temporário sem autorização. O navegador consumiu o convite de uso único e conectou ao WebSocket do painel sem o código do arquivo.
 - [x] Instalador atualizado executado no Windows PowerShell 5.1 com o ZIP e o checksum locais, em pastas isoladas. O atalho criado pelo instalador abriu o painel e autorizou o navegador sem pedir o código. O editor foi aberto em seguida no mesmo navegador.
 - [ ] **Antes de disponibilizar o Desk Deck.** Repetir a instalação com os arquivos baixados da próxima release.
+- [x] Pré-release `v0.1.3-rc.1` em outro desktop com Windows 11. O ZIP publicado passou na verificação SHA-256 e abriu o painel após a autorização manual. Depois de reconectar o Android, o usuário instalou o APK incluído via ADB e confirmou que o Desk Deck funcionou no desktop e no celular.
+- [ ] Testar o instalador por duplo clique com o Controle de Aplicativo Inteligente ativo. Nessa máquina, o Windows bloqueou o `instalar.bat` baixado antes da execução. O teste do ZIP foi concluído com a proteção ativa.
+- [x] Abertura portátil local com `--open` em perfil novo. O Desk Deck abriu e autorizou um navegador real com convite de uso único, sem leitura do código manual. Repetir com o ZIP da próxima pré-release.
 - [x] Transporte do vínculo testado em um Android conectado por USB. O aparelho enviou o pedido, recebeu a autorização depois da confirmação no PC e carregou o layout pela sessão concedida. Expiração, recusa e bloqueio de reutilização também foram verificados separadamente.
 
 ### Correções de segurança

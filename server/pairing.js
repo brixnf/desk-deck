@@ -8,13 +8,23 @@ let code;
 let invitation;
 const invitationTime = 120_000;
 
+function openTicketPath(ticket) {
+  const hash = createHash('sha256').update(ticket).digest('hex');
+  return path.join(dataDir, 'abrir-' + hash + '.ticket');
+}
+
+export function createOpenTicket() {
+  const ticket = randomBytes(32).toString('hex');
+  writeFileSync(openTicketPath(ticket), '', { flag: 'wx' });
+  return ticket;
+}
+
 export function pairingShortcutRoute(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const ticket = req.headers['x-deskdeck-open'];
   if (req.method !== 'POST' || !hasLocalOrigin(req) || !code ||
       typeof ticket !== 'string' || !/^[0-9a-f]{64}$/.test(ticket)) return json(res, 403, {});
-  const hash = createHash('sha256').update(ticket).digest('hex');
-  const file = path.join(dataDir, 'abrir-' + hash + '.ticket');
+  const file = openTicketPath(ticket);
   try {
     const metadata = lstatSync(file);
     if (!metadata.isFile()) return json(res, 403, {});

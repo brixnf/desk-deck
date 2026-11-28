@@ -5,8 +5,9 @@ import path from 'node:path';
 import { format } from 'node:util';
 import { dataDir, loadData, prepareDataDirectory } from './data.js';
 import { warmUp } from './lib/keys.js';
+import { runPowerShell } from './lib/powershell.js';
 import { watchUsbTunnel } from './usb-tunnel.js';
-import { loadPairing } from './pairing.js';
+import { createOpenTicket, loadPairing } from './pairing.js';
 
 const HOST = '127.0.0.1';
 const PORT = 3000;
@@ -54,6 +55,15 @@ try {
   attachWebSocket(server);
   server.once('close', watchUsbTunnel(PORT));
   console.log(`Desk Deck rodando em http://${HOST}:${PORT}`);
+
+  if (process.argv.includes('--open')) {
+    try {
+      const ticket = createOpenTicket();
+      await runPowerShell(`Start-Process 'http://${HOST}:${PORT}/#deskdeck-open=${ticket}'`);
+    } catch {
+      console.warn('Não foi possível abrir o navegador. Use http://127.0.0.1:3000/ para acessar o painel.');
+    }
+  }
 
   // Abre o PowerShell em segundo plano já na partida, para as ações responderem rápido
   const t0 = Date.now();
