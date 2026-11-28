@@ -3,27 +3,37 @@ import { promisify } from 'node:util';
 import { config } from './data.js';
 
 const run = promisify(execFile);
+let adbStarted = false;
 
-async function adb(...args) {
-  const { stdout } = await run(config.adbPath || 'adb.exe', ['-d', ...args], { windowsHide: true, timeout: 3500 });
+async function adb(args, timeout) {
+  const { stdout } = await run(config.adbPath || 'adb.exe', args, { windowsHide: true, timeout });
   return stdout;
 }
 
 export async function checkUsbTunnel(port) {
   const endpoint = `tcp:${port}`;
   try {
-    const mappings = await adb('reverse', '--list');
+    if (!adbStarted) {
+      // O daemon pode demorar mais para iniciar logo após o login do Windows.
+      await adb(['start-server'], 22_000);
+      adbStarted = true;
+    }
+    const mappings = await adb(['-d', 'reverse', '--list'], 3500);
     const existing = mappings.split(/\r?\n/).map((line) => line.trim().split(/\s+/))
       .find((parts) => parts.at(-2) === endpoint);
     if (existing) return existing.at(-1) === endpoint ? 'ready' : 'conflict';
-    await adb('reverse', '--no-rebind', endpoint, endpoint);
+    await adb(['-d', 'reverse', '--no-rebind', endpoint, endpoint], 3500);
     return 'ready';
   } catch (error) {
-    if (error.code === 'ENOENT') return 'missing';
+    if (error.code === 'ENOENT') {
+      adbStarted = false;
+      return 'missing';
+    }
     const detail = error.stderr || error.message;
     if (/unauthorized/i.test(detail)) return 'unauthorized';
     if (/more than one|multiple devices/i.test(detail)) return 'multiple';
     if (/no devices?|no usb|not found|offline/i.test(detail)) return 'disconnected';
+    adbStarted = false;
     return 'unavailable';
   }
 }
