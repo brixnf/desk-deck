@@ -1,4 +1,4 @@
-const CACHE = 'deskdeck-v97';
+const CACHE = 'deskdeck-v106';
 const SHELL = [
   '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=92', '/js/app.js?v=96', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js', '/js/volume-control.js', '/js/media-accent.js', '/js/pairing.js?v=3',
   '/js/pwa.js', '/js/spotify.js?v=2', '/js/weather.js', '/js/history.js', '/js/codex-limits.js', '/spotify-logo.png',

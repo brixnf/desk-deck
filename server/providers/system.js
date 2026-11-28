@@ -25,15 +25,18 @@ $volumes = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType = 3' -ErrorAct
   Where-Object { $_.Size -gt 0 -and $null -ne $_.FreeSpace } |
   Sort-Object DeviceID | ForEach-Object { @{ drive = $_.DeviceID; freeGB = [math]::Round($_.FreeSpace / 1GB, 1); totalGB = [math]::Round($_.Size / 1GB, 1) } })
 $vram = $null
+$nvidiaTemperature = $null
 $smi = Get-Command nvidia-smi.exe -CommandType Application -ErrorAction SilentlyContinue
 if ($smi) {
-  try { $memory = & $smi.Source -i 0 --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2>$null }
-  catch { $memory = $null }
-  if ("$memory" -match '^\\s*(\\d+),\\s*(\\d+)\\s*$' -and [double]$Matches[2] -gt 0) {
+  try { $reading = & $smi.Source -i 0 --query-gpu=memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>$null }
+  catch { $reading = $null }
+  $used, $total, $temperature = "$reading" -split '\\s*,\\s*'
+  if ($temperature -match '^\\d+$') { $nvidiaTemperature = [double]$temperature }
+  if ($used -match '^\\d+$' -and $total -match '^\\d+$' -and [double]$total -gt 0) {
     $vram = @{
-      usedGB = [math]::Round([double]$Matches[1] / 1024, 1)
-      totalGB = [math]::Round([double]$Matches[2] / 1024, 1)
-      percent = 100 * [double]$Matches[1] / [double]$Matches[2]
+      usedGB = [math]::Round([double]$used / 1024, 1)
+      totalGB = [math]::Round([double]$total / 1024, 1)
+      percent = 100 * [double]$used / [double]$total
     }
   }
 }
@@ -44,7 +47,7 @@ $gpuCore = $sensors | Where-Object { $_.Identifier -match '^/(gpu-nvidia|gpu-amd
   gpu = $gpu.Maximum
   hardware = $global:DeskDeckHardware
   cpuTemperature = ($cpuPackage | Measure-Object Value -Maximum).Maximum
-  gpuTemperature = ($gpuCore | Measure-Object Value -Maximum).Maximum
+  gpuTemperature = if ($gpuCore) { ($gpuCore | Measure-Object Value -Maximum).Maximum } else { $nvidiaTemperature }
   down = ($network | Measure-Object BytesReceivedPersec -Sum).Sum
   up = ($network | Measure-Object BytesSentPersec -Sum).Sum
   disk = $diskActivity

@@ -2,10 +2,12 @@ import { APP_MONITORS, CATALOG, GRID_ROWS, equalAppsGrid, gridColumns, gridOverl
 import { shortcutIcon } from './shortcut-icons.js';
 import { showAudioOutputSettings } from './audio-output-settings.js';
 import { createProfilePage } from './layout-profiles.js';
-import { mountSpotifySettings } from './spotify-settings.js?v=2';
+import { mountSpotifySettings } from './spotify-settings.js?v=3';
+import { loadWeatherLocation } from './weather-settings.js';
 import { ensurePaired, watchUsbPairing } from './pairing.js?v=3';
 
 await ensurePaired();
+loadWeatherLocation();
 watchUsbPairing();
 
 const get = (id) => document.getElementById(id);

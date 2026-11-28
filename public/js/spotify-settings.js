@@ -15,6 +15,7 @@ export async function mountSpotifySettings() {
   const status = document.getElementById('spotify-status');
   const connect = document.getElementById('spotify-connect');
   const disconnect = document.getElementById('spotify-disconnect');
+  const setup = document.getElementById('spotify-setup');
   const url = new URL(location.href);
   const result = url.searchParams.get('spotify');
   if (result) {
@@ -25,11 +26,13 @@ export async function mountSpotifySettings() {
 
   async function refresh(notice) {
     const data = await request('status');
-    connect.hidden = data.enabled !== true || typeof data.connected !== 'boolean';
+    connect.hidden = data.enabled !== true && data.enabled !== false;
+    connect.disabled = data.enabled === false;
+    setup.hidden = data.enabled !== false;
     connect.textContent = data.connected ? 'Reconectar Spotify' : 'Conectar Spotify';
     disconnect.hidden = data.connected !== true;
     status.textContent = notice ?? data.message ?? (data.enabled === false
-      ? 'Configure o Client ID do Spotify no servidor para habilitar a integração.'
+      ? 'Crie um aplicativo no Spotify for Developers e cadastre http://127.0.0.1:3000/api/spotify/callback como URI de redirecionamento. Em seguida, adicione o Client ID ao config.json do DeskDeck (spotifyClientId) e reinicie o servidor.'
       : data.connected ? 'Conta conectada.' : 'Conta desconectada.');
   }
 
@@ -52,5 +55,6 @@ export async function mountSpotifySettings() {
     else status.textContent = data.message ?? 'Não foi possível desconectar.';
   }));
 
-  await run(connect, () => refresh(Object.hasOwn(notices, result) ? notices[result] : undefined));
+  try { await refresh(Object.hasOwn(notices, result) ? notices[result] : undefined); }
+  catch { status.textContent = 'Não foi possível acessar a integração com o Spotify.'; }
 }

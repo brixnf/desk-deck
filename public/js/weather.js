@@ -34,7 +34,7 @@ export function weather(el, preview = false) {
   const temperature = el.querySelector('.weather-temperature');
   const description = el.querySelector('.weather-condition');
   const icon = el.querySelector('.weather-icon');
-  el.querySelector('.weather-city').textContent = TEST_CITY.name;
+  const city = el.querySelector('.weather-city');
 
   function render(celsius, code) {
     const [label, type] = condition(code);
@@ -46,14 +46,24 @@ export function weather(el, preview = false) {
   }
 
   if (preview) {
+    city.textContent = TEST_CITY.name;
     render(24, 2);
     return;
   }
 
   async function update() {
-    const { latitude, longitude } = TEST_CITY;
-    const params = new URLSearchParams({ latitude, longitude, current: 'temperature_2m,weather_code' });
     try {
+      const settings = await fetch('/api/weather-location', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      if (!settings.ok) throw new Error('Localização indisponível');
+      const location = await settings.json();
+      if (!location) {
+        city.textContent = '';
+        description.textContent = 'Escolha a cidade no editor';
+        return;
+      }
+      const { name, latitude, longitude } = location;
+      city.textContent = name;
+      const params = new URLSearchParams({ latitude, longitude, current: 'temperature_2m,weather_code' });
       const response = await fetch('https://api.open-meteo.com/v1/forecast?' + params, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error('Clima indisponível');
       const { current } = await response.json();

@@ -46,7 +46,22 @@
     <summary>Spotify</summary>
     <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
     <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
+    <a id="spotify-setup" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" hidden>Abrir Spotify for Developers</a>
     <button id="spotify-disconnect" type="button" hidden>Desconectar Spotify</button>
+  </details>
+  <details class="panel audio-output-settings">
+    <summary>Cidade do relógio</summary>
+    <p id="weather-status" class="preview-note" role="status">Carregando cidade…</p>
+    <form id="weather-search">
+      <label for="weather-city">Buscar cidade</label>
+      <input id="weather-city" type="search" required minlength="3" maxlength="100" placeholder="Ex.: Piraí">
+      <button type="submit">Buscar</button>
+    </form>
+    <form id="weather-save" hidden>
+      <label for="weather-results">Resultados</label>
+      <select id="weather-results"></select>
+      <button type="submit">Salvar cidade</button>
+    </form>
   </details>
   <main id="editor" data-mode="preview" hidden>
     <aside class="panel">
@@ -121,6 +136,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=104"></script>
+  <script type="module" src="/js/editor.js?v=106"></script>
 </body>
 </html>
