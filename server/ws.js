@@ -4,6 +4,7 @@ import { actions } from './actions/index.js';
 import { layoutStore } from './layout.js';
 import { hasLocalOrigin } from './local-request.js';
 import { isPaired } from './pairing.js';
+import { onWeatherLocationChange } from './weather-location.js';
 
 export function attachWebSocket(server) {
   const wss = new WebSocketServer({
@@ -18,6 +19,8 @@ export function attachWebSocket(server) {
   };
   const stopLayoutUpdates = layoutStore.onChange((revision) => broadcast({ type: 'layout', revision }));
   wss.on('close', stopLayoutUpdates);
+  const stopWeatherUpdates = onWeatherLocationChange(() => broadcast({ type: 'weather-location' }));
+  wss.on('close', stopWeatherUpdates);
 
   // Cada provider coleta dados periodicamente e transmite para todos os clientes
   for (const p of providers) {

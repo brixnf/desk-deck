@@ -8,6 +8,7 @@ uma tag. -Yes ativa o inicio automatico sem perguntar, -NoAutostart o remove
 e -NoStart deixa o servidor parado. -InstallAndroid instala o APK no Android
 autorizado conectado e ativa a abertura via USB. -Uninstall preserva os dados; -Purge
 tambem remove os dados do Desk Deck. -DryRun mostra o plano sem gravar arquivos.
+-PackageDirectory usa um ZIP e checksums.txt locais da versao indicada por -Version.
 #>
 [CmdletBinding()]
 param(
@@ -19,7 +20,8 @@ param(
     [switch]$Uninstall,
     [switch]$Purge,
     [switch]$DryRun,
-    [string]$Repository
+    [string]$Repository,
+    [string]$PackageDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,14 +53,14 @@ $startupLink = Join-Path $startup 'Desk Deck.lnk'
 # O mesmo controle e usado pelo instalador e pelos atalhos do Windows.
 $controlSource = @'
 param(
-    [Parameter(Mandatory)][ValidateSet('Start', 'Open', 'Stop', 'Status')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Start', 'Open', 'OpenEditor', 'Stop', 'Status')][string]$Action,
     [Parameter(Mandatory)][string]$AppDirectory,
     [Parameter(Mandatory)][string]$DataDirectory
 )
 $ErrorActionPreference = 'Stop'
 $node = Join-Path $AppDirectory 'node.exe'
 $entry = Join-Path $AppDirectory 'server\index.js'
-function Open-DeskDeckBrowser {
+function Open-DeskDeckBrowser([string]$Page) {
     $bytes = New-Object byte[] 32
     $random = [Security.Cryptography.RandomNumberGenerator]::Create()
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -78,7 +80,7 @@ function Open-DeskDeckBrowser {
     $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     $stream.Dispose()
     try {
-        Start-Process ('http://127.0.0.1:3000/#deskdeck-open=' + $ticket)
+        Start-Process ('http://127.0.0.1:3000' + $Page + '#deskdeck-open=' + $ticket)
     } catch {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
         throw
@@ -126,7 +128,8 @@ for ($i = 0; $i -lt 25 -and -not $server.HasExited; $i++) {
     Start-Sleep -Milliseconds 400
 }
 if ($ready) {
-    if ($Action -eq 'Open') { Open-DeskDeckBrowser }
+    if ($Action -eq 'Open') { Open-DeskDeckBrowser '/' }
+    if ($Action -eq 'OpenEditor') { Open-DeskDeckBrowser '/editor' }
     return
 }
 throw ('O servidor nao iniciou em 127.0.0.1:3000. Se houver outro Desk Deck aberto, pare-o. Confira o log em ' + $DataDirectory)
@@ -194,7 +197,8 @@ function Find-Adb($Config) {
 }
 
 function Get-ReleaseTag {
-    if ($Repository -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') {
+    if ($PackageDirectory -and -not $Version) { throw 'Informe -Version ao usar -PackageDirectory.' }
+    if (-not $PackageDirectory -and $Repository -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$') {
         throw 'Informe -Repository usuario/desk-deck ou baixe o setup.ps1 da pagina Releases.'
     }
     if ($Version) {
@@ -264,7 +268,7 @@ function Remove-DeskDeck {
         if ($data -ieq $defaultData) {
             Remove-OwnedDirectory $env:APPDATA 'DeskDeck'
         } else {
-            foreach ($file in @('config.json', 'layout.local.json', 'audio-output.local.json', 'deskdeck.log', '.migration-v1', 'pareamento.txt')) {
+            foreach ($file in @('config.json', 'layout.local.json', 'audio-output.local.json', 'weather-location.json', 'deskdeck.log', '.migration-v1', 'pareamento.txt')) {
                 Remove-IfPresent (Join-Path $data $file)
             }
             Get-ChildItem -LiteralPath $data -Filter 'abrir-*.ticket' -File -ErrorAction SilentlyContinue |
@@ -318,11 +322,19 @@ function Install-DeskDeck {
         $releaseBase = "https://github.com/$Repository/releases/download/$tag"
         $zip = Join-Path $work $zipName
         $sums = Join-Path $work 'checksums.txt'
-        Invoke-WebRequest -UseBasicParsing -Uri "$releaseBase/checksums.txt" -OutFile $sums -TimeoutSec 60
+        if ($PackageDirectory) {
+            Copy-Item -LiteralPath (Join-Path $PackageDirectory 'checksums.txt') -Destination $sums
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri "$releaseBase/checksums.txt" -OutFile $sums -TimeoutSec 60
+        }
         $pattern = '^([a-f0-9]{64})\s+\*?' + [regex]::Escape($zipName) + '\s*$'
         $hashes = @(Select-String -LiteralPath $sums -Pattern $pattern)
         if ($hashes.Count -ne 1) { throw 'O ZIP do Desk Deck precisa constar uma vez no checksums.txt.' }
-        Invoke-WebRequest -UseBasicParsing -Uri "$releaseBase/$zipName" -OutFile $zip -TimeoutSec 180
+        if ($PackageDirectory) {
+            Copy-Item -LiteralPath (Join-Path $PackageDirectory $zipName) -Destination $zip
+        } else {
+            Invoke-WebRequest -UseBasicParsing -Uri "$releaseBase/$zipName" -OutFile $zip -TimeoutSec 180
+        }
         if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $hashes[0].Matches[0].Groups[1].Value) {
             throw 'O SHA-256 do Desk Deck nao confere. O ZIP nao foi extraido.'
         }
@@ -403,7 +415,10 @@ function Install-DeskDeck {
         if ($startWithWindows) { Set-Shortcut $startupLink 'Start' }
         else { Remove-IfPresent $startupLink }
 
-        if (-not $NoStart) { & $control -Action Start -AppDirectory $app -DataDirectory $data }
+        if (-not $NoStart) {
+            $nextAction = if ($androidInstalled -and -not $Yes) { 'OpenEditor' } else { 'Start' }
+            & $control -Action $nextAction -AppDirectory $app -DataDirectory $data
+        }
         Write-Host "Desk Deck $tag instalado."
     } finally {
         Remove-OwnedDirectory $root $stageName

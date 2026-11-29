@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ const appDir = fileURLToPath(new URL('..', import.meta.url));
 const roaming = process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming');
 const defaultDataDir = path.resolve(roaming, 'DeskDeck');
 export const dataDir = path.resolve(process.env.DESKDECK_DATA?.trim() || defaultDataDir);
+const configFile = path.join(dataDir, 'config.json');
 export const config = {
   adbPath: '',
   spotifyClientId: '',
@@ -69,7 +71,6 @@ export async function prepareDataDirectory() {
 }
 
 export async function loadData() {
-  const configFile = path.join(dataDir, 'config.json');
   try {
     await writeFile(configFile, JSON.stringify(config, null, 2) + '\n', { flag: 'wx' });
   } catch (error) {
@@ -93,4 +94,16 @@ export async function loadData() {
 
   // Pastas personalizadas podem ser usadas como perfis independentes.
   if (path.relative(defaultDataDir, dataDir) === '') await migrateLegacy();
+}
+
+export async function saveSpotifyClientId(clientId) {
+  const saved = JSON.parse((await readFile(configFile, 'utf8')).replace(/^\uFEFF/, ''));
+  const temporary = configFile + '.' + randomUUID() + '.tmp';
+  try {
+    await writeFile(temporary, JSON.stringify({ ...saved, spotifyClientId: clientId }, null, 2) + '\n', { flag: 'wx' });
+    await rename(temporary, configFile);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+  config.spotifyClientId = clientId;
 }

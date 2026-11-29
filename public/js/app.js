@@ -1,12 +1,12 @@
 import { DEFAULT_LAYOUT, resolveLayout } from './layout.js';
 import { spotifyPlaylists } from './spotify.js?v=2';
 import { historyChart } from './history.js';
-import { weather } from './weather.js';
+import { weather } from './weather.js?v=2';
 import { shortcutIcon } from './shortcut-icons.js';
 import { mountCodexLimits } from './codex-limits.js';
 import { mountVolumeControl } from './volume-control.js';
 import { coverAccent } from './media-accent.js';
-import { ensurePaired } from './pairing.js?v=3';
+import { ensurePaired } from './pairing.js?v=4';
 
 await ensurePaired({ offerUsb: window.parent === window });
 
@@ -350,7 +350,7 @@ const widgets = {
     el.innerHTML = '<p class="connection offline">PC desconectado</p><div class="clock-face"><div class="big">--:--</div><span class="clock-seconds"></span></div><p class="small clock-date"></p><div class="clock-weather"></div>';
     const big = el.querySelector('.big');
     const seconds = el.querySelector('.clock-seconds');
-    weather(el.querySelector('.clock-weather'), previewMode);
+    weather(el.querySelector('.clock-weather'), previewMode, bus);
     const connection = el.querySelector('.connection');
     let hostname = '';
     const date = el.querySelector('.clock-date');

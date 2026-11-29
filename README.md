@@ -28,7 +28,7 @@ O painel abre no navegador. O Android 7 é a versão mínima pretendida. O teste
 
 ### 3. Personalize o painel
 
-No primeiro acesso no PC, use **Abrir Desk Deck** no menu Iniciar. O atalho abre e autoriza o navegador com um convite local de uso único. Abra o editor, conecte o celular por USB e toque em **Vincular a este PC** no app Android. Confira se o número exibido no celular coincide com o do editor e clique em **Autorizar**. O pedido expira em dois minutos. O código de `%APPDATA%\DeskDeck\pareamento.txt` continua disponível para recuperação.
+Ao instalar o APK pelo instalador interativo, o editor abre no PC pronto para confirmar o vínculo. Para abrir o painel pelo menu Iniciar, use **Abrir Desk Deck**. No Android, toque em **Vincular a este PC**, confira se o número exibido coincide com o do editor e clique em **Autorizar**. O pedido expira em dois minutos. O código de `%APPDATA%\DeskDeck\pareamento.txt` continua disponível para recuperação.
 
 Para revogar todos os acessos, pare o Desk Deck, apague apenas `pareamento.txt` e inicie o servidor novamente. Ele gera um novo código.
 
@@ -48,6 +48,6 @@ Para gerar o ZIP, testar em um Windows limpo ou acompanhar o que ainda falta val
 
 O painel envia dados do PC, como métricas, nomes de mídias e estados de áudio, aos clientes pareados. O layout e as configurações ficam no perfil do Windows. Cada navegador ou app Android também pode manter uma cópia do layout para uso sem conexão.
 
-O widget de clima consulta a Open-Meteo. A medição de latência usa `1.1.1.1`. A integração opcional com o Spotify consulta as playlists da conta autorizada. O widget de limites do Codex depende do executável do Codex instalado no PC.
+O clima do relógio usa a Open-Meteo. A busca envia o nome digitado e a previsão usa as coordenadas da cidade configurada. A medição de latência usa `1.1.1.1`. A integração opcional com o Spotify consulta as playlists da conta autorizada. O widget de limites do Codex depende do executável do Codex instalado no PC.
 
 Use `-Purge` para apagar os dados no PC. Limpe os dados do site ou do app Android para remover a cópia naquele dispositivo. Se conectou o Spotify, você também pode revogar o acesso nas configurações da sua conta Spotify.

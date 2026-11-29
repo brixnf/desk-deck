@@ -51,6 +51,7 @@ try {
     $privateFiles = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force |
         Where-Object {
             $_.Name -match '^(?:\.env(?:\..*)?|config\.json|pareamento\.txt|adbkey(?:\.pub)?)$' -or
+            $_.Name -match '^weather-location\.json(?:\..*\.tmp)?$' -or
             $_.Name -match '^abrir-[0-9a-f]{64}\.ticket$' -or
             $_.Name -match '(?:\.local\.json(?:\..*)?|\.(?:log|jks|keystore|p12|pfx|pem))$' -or
             $_.DirectoryName -match '[\\/](?:Spotify|data|logs|backups)(?:[\\/]|$)'

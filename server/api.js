@@ -4,7 +4,7 @@ import { spotifyRoutes } from './spotify.js';
 import { audioOutputRoute } from './audio-output.js';
 import { codexLimitsRoute } from './codex-usage.js';
 import { usbStatusRoute } from './usb-tunnel.js';
-import { weatherLocationRoute } from './weather-location.js';
+import { weatherCurrentRoute, weatherLocationRoute } from './weather-location.js';
 
 // Rotas de API: caminho -> função (req, res)
 export const apiRoutes = {
@@ -13,6 +13,7 @@ export const apiRoutes = {
   '/api/codex/limits': codexLimitsRoute,
   '/api/usb-status': usbStatusRoute,
   '/api/weather-location': weatherLocationRoute,
+  '/api/weather-current': weatherCurrentRoute,
   ...spotifyRoutes,
   '/api/media/art': async (req, res) => {
     const version = new URL(req.url, 'http://localhost').searchParams.get('v');

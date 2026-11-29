@@ -4,16 +4,9 @@ O cartão fica no fim da aba **Mídia**. Ele lista as playlists da conta conecta
 
 ## Ativar e testar
 
-1. No [painel do Spotify para desenvolvedores](https://developer.spotify.com/dashboard), crie um app usando sua conta Premium, selecione **Web API** e cadastre exatamente o endereço `http://127.0.0.1:3000/api/spotify/callback` em **Redirect URIs**. Se for usar outra conta, adicione-a à lista de usuários autorizados do app.
-2. Abra o Desk Deck uma vez para criar o arquivo `%APPDATA%\DeskDeck\config.json`. Nele, preencha o campo `spotifyClientId` com o Client ID do app e reinicie o servidor. Se você já usa a variável `SPOTIFY_CLIENT_ID`, ela tem prioridade sobre o arquivo.
-
-   ```json
-   {
-     "spotifyClientId": "COLE_SEU_CLIENT_ID_AQUI"
-   }
-   ```
-
-3. No Chrome ou Edge do Windows, abra `http://127.0.0.1:3000/editor`, autorize o painel se necessário e selecione **Spotify → Conectar Spotify**. Entre pelo site do Spotify e autorize a leitura das suas playlists privadas e colaborativas. Ao voltar ao editor, adicione o widget **Minhas playlists (Spotify)** na aba desejada.
+1. Abra o app que você já cadastrou no [painel do Spotify para desenvolvedores](https://developer.spotify.com/dashboard), ou crie um usando sua conta Premium. Selecione **Web API** e cadastre exatamente `http://127.0.0.1:3000/api/spotify/callback` em **Redirect URIs**. Se for usar outra conta, adicione-a à lista de usuários autorizados.
+2. No [editor do Desk Deck](http://127.0.0.1:3000/editor), abra **Configurações → Spotify**, cole o **Client ID** e clique em **Salvar Client ID**. A variável `SPOTIFY_CLIENT_ID`, quando definida, continua tendo prioridade.
+3. Clique em **Conectar Spotify** e autorize o acesso no site oficial. Ao voltar ao editor, adicione o widget **Minhas playlists (Spotify)** na aba desejada.
 4. Abra o Spotify no Windows com a mesma conta. No widget **Minhas playlists**, toque em uma playlist que você criou ou em que colabora e escolha a faixa. A reprodução começa naquela posição e o widget **Tocando agora** acompanha a sessão do Spotify. Para abrir a playlist na interface original, use **Abrir no Spotify**.
 
 Se você já havia conectado a conta, use **Reconectar Spotify** no editor e aceite as permissões de reprodução. Se houver mais de um computador disponível, selecione o PC desejado como dispositivo ativo no próprio Spotify.

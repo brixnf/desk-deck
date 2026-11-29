@@ -119,6 +119,14 @@ O ZIP local inclui o APK quando o arquivo existe. No GitHub, o workflow gera o A
 
 Com o APK no ZIP, conecte um único Android autorizado para depuração USB e aceite a instalação quando o instalador perguntar. A opção também está disponível com `-InstallAndroid`. O Desk Deck abre o app uma vez por conexão depois que o túnel estiver pronto. Para desativar a abertura automática, defina `"androidAutoOpen": false` no `config.json` e reinicie o servidor.
 
+Em um teste com o celular já conectado, o ADB só ficou disponível depois de reconectar o cabo antes da pergunta sobre instalar o APK. O instalador atualizado espera até 35 segundos por um Android autorizado. Na próxima pré-release, repetir o teste com o cabo conectado desde o começo.
+
+O usuário repetiu o teste com o pacote local atualizado. O APK abriu com o cabo já conectado, a tela de vinculação funcionou e o clima mudou após salvar a cidade.
+
+- [x] O usuário confirmou que o instalador interativo abriu o editor no PC após instalar o APK.
+- [x] Spotify habilitado na instalação atual reutilizando apenas o Client ID cadastrado durante o teste. O usuário confirmou que a conexão funcionou. O formulário de primeiro cadastro pelo editor foi verificado separadamente com um identificador fictício.
+- [ ] Repetir na pré-release publicada. Instalar no desktop com um celular novo, vincular pelo editor aberto pelo instalador e conferir que, ao reconectar, o APK abre sem abrir outra aba no PC.
+
 ## Testes pendentes
 
 - [x] Teste visual do vínculo USB. O usuário conferiu os quatro dígitos no celular e no editor, autorizou no PC e confirmou que o vínculo funcionou.

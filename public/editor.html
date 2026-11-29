@@ -8,7 +8,8 @@
   <script>
     try { document.documentElement.dataset.editorTheme = localStorage.getItem('deskdeck.editor-theme') === 'light' ? 'light' : 'dark'; } catch {}
   </script>
-  <link rel="stylesheet" href="/css/editor.css?v=103">
+  <link rel="stylesheet" href="/css/editor.css?v=104">
+  <link rel="stylesheet" href="/css/pairing.css?v=1">
   <title>Editor de layout · DeskDeck</title>
 </head>
 <body>
@@ -31,38 +32,52 @@
       <button id="reset" disabled>Restaurar padrão</button>
         </div>
       </details>
-      <button id="save" class="primary" disabled>Salvar layout</button>
+      <button id="editor-settings-open" type="button" aria-haspopup="dialog">Configurações</button>
+      <button id="save" class="primary" disabled>Salvar alterações</button>
     </div>
   </header>
   <p id="feedback" role="status">Carregando layout…</p>
   <p id="usb-diagnostic" class="preview-note">Verificando conexão USB…</p>
   <details id="usb-pairing" class="panel audio-output-settings" hidden>
     <summary>Autorizar celular</summary>
-    <p id="usb-pairing-status" class="preview-note" role="status"></p>
+    <div class="pairing-request">
+      <output id="usb-pairing-code" class="pairing-code" aria-label="Número de confirmação" hidden></output>
+      <p id="usb-pairing-status" class="preview-note" role="status"></p>
     <button id="usb-pairing-approve" class="primary" type="button">Autorizar</button>
     <button id="usb-pairing-deny" type="button">Recusar</button>
+    </div>
   </details>
+  <dialog id="editor-settings" class="panel editor-settings" aria-labelledby="editor-settings-title">
+    <div class="heading">
+      <h2 id="editor-settings-title">Configurações</h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </div>
   <details id="spotify-settings" class="panel audio-output-settings">
     <summary>Spotify</summary>
     <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
     <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
+    <form id="spotify-configure" class="fields" hidden>
+      <label>Client ID<input id="spotify-client-id" required maxlength="32" pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false"></label>
+      <button type="submit">Salvar Client ID</button>
+    </form>
     <a id="spotify-setup" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" hidden>Abrir Spotify for Developers</a>
     <button id="spotify-disconnect" type="button" hidden>Desconectar Spotify</button>
   </details>
   <details class="panel audio-output-settings">
-    <summary>Cidade do relógio</summary>
+    <summary>Cidade e clima</summary>
     <p id="weather-status" class="preview-note" role="status">Carregando cidade…</p>
     <form id="weather-search">
       <label for="weather-city">Buscar cidade</label>
       <input id="weather-city" type="search" required minlength="3" maxlength="100" placeholder="Ex.: Piraí">
       <button type="submit">Buscar</button>
     </form>
-    <form id="weather-save" hidden>
+    <div id="weather-save" hidden>
       <label for="weather-results">Resultados</label>
       <select id="weather-results"></select>
-      <button type="submit">Salvar cidade</button>
-    </form>
+      <button id="save-settings" class="primary" type="button" disabled>Salvar alterações</button>
+    </div>
   </details>
+  </dialog>
   <main id="editor" data-mode="preview" hidden>
     <aside class="panel">
       <div class="heading"><h2>Abas</h2><button id="add-tab">Nova aba</button></div>
@@ -136,6 +151,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=106"></script>
+  <script type="module" src="/js/editor.js?v=108"></script>
 </body>
 </html>

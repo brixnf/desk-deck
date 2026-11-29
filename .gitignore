@@ -9,6 +9,8 @@
 /logs/
 /Spotify/
 /config.json
+weather-location.json
+weather-location.json.*.tmp
 *.local.json
 *.local.json.*.tmp
 *.log

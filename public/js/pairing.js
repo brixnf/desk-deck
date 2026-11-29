@@ -26,6 +26,11 @@ export async function ensurePaired({ offerUsb = false } = {}) {
 
   const dialog = document.createElement('dialog');
   dialog.className = 'deck-picker pairing-dialog';
+  dialog.setAttribute('aria-labelledby', 'pairing-title');
+  const logo = document.createElement('img');
+  logo.src = '/brand/icon-192.png';
+  logo.alt = '';
+  logo.className = 'pairing-logo';
   const form = document.createElement('form');
   const label = document.createElement('label');
   label.textContent = 'Código completo do arquivo pareamento.txt no PC';
@@ -38,21 +43,35 @@ export async function ensurePaired({ offerUsb = false } = {}) {
   const feedback = document.createElement('p');
   feedback.setAttribute('role', 'status');
   const heading = document.createElement('h2');
+  heading.id = 'pairing-title';
   heading.textContent = offerUsb ? 'Vincular ao Desk Deck' : 'Autorizar este navegador';
   const instructions = document.createElement('p');
   instructions.textContent = offerUsb
-    ? 'Para vincular pelo USB, confirme no editor o número mostrado aqui.'
-    : 'Cole o código completo do arquivo. Os quatro dígitos do celular serão exibidos no editor para comparação depois.';
+    ? 'Conecte o celular ao PC por USB e abra o editor do DeskDeck.'
+    : 'Digite o código de recuperação que está salvo no PC.';
   label.append(input);
   form.append(label, submit);
-  dialog.append(heading, instructions);
+  dialog.append(logo, heading, instructions);
+  const confirmationCode = document.createElement('output');
+  confirmationCode.className = 'pairing-code';
+  confirmationCode.hidden = true;
+  const manual = document.createElement('details');
+  const manualLabel = document.createElement('summary');
+  manualLabel.textContent = 'Usar código manual';
+  manual.append(manualLabel);
   if (offerUsb) {
     const link = document.createElement('button');
     link.type = 'button';
+    link.className = 'pairing-primary';
     link.textContent = 'Vincular a este PC';
     dialog.append(link);
+    manual.append(form);
+    dialog.append(manual);
+  } else {
+    submit.className = 'pairing-primary';
+    dialog.append(form);
   }
-  dialog.append(form, feedback);
+  dialog.append(confirmationCode, feedback);
   document.body.append(dialog);
   dialog.addEventListener('cancel', (event) => event.preventDefault());
   dialog.showModal();
@@ -76,7 +95,11 @@ export async function ensurePaired({ offerUsb = false } = {}) {
           return;
         }
         const { confirmation } = await response.json();
-        feedback.textContent = `No editor do PC, confirme o pedido com o número ${confirmation}.`;
+        confirmationCode.textContent = confirmation;
+        confirmationCode.hidden = false;
+        heading.textContent = 'Aguardando autorização';
+        instructions.hidden = link.hidden = manual.hidden = true;
+        feedback.textContent = 'Confira este número no editor do PC.';
         for (let attempt = 0; attempt < 120; attempt++) {
           await new Promise((next) => setTimeout(next, 1000));
           const approval = await pairingUsb('redeem', proof).catch(() => null);
@@ -93,6 +116,11 @@ export async function ensurePaired({ offerUsb = false } = {}) {
         feedback.textContent = 'Confira o cabo USB e se o Desk Deck está aberto no PC.';
       } finally {
         if (!completed) void pairingUsb('cancel', proof).catch(() => {});
+        if (!completed) {
+          confirmationCode.hidden = true;
+          heading.textContent = 'Vincular ao Desk Deck';
+          instructions.hidden = link.hidden = manual.hidden = false;
+        }
         link.disabled = false;
         submit.disabled = false;
       }
@@ -130,6 +158,7 @@ export async function ensurePaired({ offerUsb = false } = {}) {
 export function watchUsbPairing() {
   const section = document.getElementById('usb-pairing');
   const status = document.getElementById('usb-pairing-status');
+  const code = document.getElementById('usb-pairing-code');
   const approve = document.getElementById('usb-pairing-approve');
   const deny = document.getElementById('usb-pairing-deny');
   let pending;
@@ -145,9 +174,11 @@ export function watchUsbPairing() {
         section.hidden = !pending.id;
         if (pending.id && currentId !== pending.id) section.open = true;
         currentId = pending.id;
+        code.textContent = pending.id ? pending.confirmation ?? '' : '';
+        code.hidden = !code.textContent;
         status.textContent = pending.approved
           ? 'Autorizado. Aguardando o celular abrir o painel.'
-          : pending.id ? `Confirme apenas se o celular mostra o número ${pending.confirmation}.` : '';
+          : pending.id ? 'Autorize somente se o celular mostrar este número.' : '';
         approve.hidden = !pending.id || pending.approved;
         deny.hidden = !pending.id;
       } catch {

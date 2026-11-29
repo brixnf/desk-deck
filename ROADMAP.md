@@ -4,6 +4,13 @@ Ideia para uma futura versão do Desk Deck. Permitir que cada pessoa escolha os 
 
 O site local de configuração também deverá permitir escolher a cidade exibida junto ao relógio e gerenciar conexões com outros aplicativos.
 
+## Pendências do teste no desktop com a v0.1.3-rc.1
+
+- **Spotify.** O editor ocultou **Conectar Spotify** porque a integração estava desativada na instalação de teste. Melhorar a orientação no editor para configurar o Client ID e explicar quando **Minhas playlists** fica disponível.
+- **Temperaturas.** CPU e GPU ficaram sem leitura no desktop. Investigar quais sensores estão disponíveis nesse PC e testar a coleta das duas temperaturas separadamente.
+- **Clima no relógio.** São Paulo ainda aparece como cidade de teste. Permitir escolher e salvar a cidade pelo editor, usando essa preferência no relógio.
+- **Baterias.** O mouse Delux M900 Pro continua aparecendo, mas o teclado Cidoo 75 QK ficou sem leitura. Verificar se o receptor de 2,4 GHz expõe a carga ao Windows.
+
 ## Abrir o painel no celular ao conectar por USB
 
 Adicionar uma opção para abrir o Desk Deck no Android assim que o celular autorizado for conectado e o túnel USB estiver pronto. A ideia é dispensar a abertura manual do endereço no navegador.

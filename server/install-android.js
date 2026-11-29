@@ -7,8 +7,13 @@ const adb = process.argv[2];
 const apk = fileURLToPath(new URL('../android/DeskDeck.apk', import.meta.url));
 
 try {
-  const { stdout } = await run(adb, ['-d', 'get-state'], { windowsHide: true, timeout: 22_000 });
-  if (stdout.trim() !== 'device') throw new Error('Android indisponível.');
+  console.log('Aguardando um Android conectado e autorizado pelo USB…');
+  try {
+    await run(adb, ['-d', 'wait-for-device'], { windowsHide: true, timeout: 35_000 });
+  } catch (error) {
+    if (error.killed) throw new Error('Tempo de espera encerrado. Desbloqueie o Android e aceite a depuração USB antes de tentar novamente.');
+    throw error;
+  }
   await run(adb, ['-d', 'install', '-r', apk], { windowsHide: true, timeout: 90_000 });
   console.log('Desk Deck instalado no Android.');
 } catch (error) {

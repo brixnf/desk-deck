@@ -5,6 +5,17 @@ const status = document.querySelector('#weather-status');
 const query = document.querySelector('#weather-city');
 const locationEndpoint = '/api/weather-location';
 let cities = [];
+let savedCity;
+let pendingCity;
+
+function selectCity(city) {
+  pendingCity = city;
+  document.dispatchEvent(new Event('weather-location-draft'));
+}
+
+export function weatherLocationDirty() {
+  return Boolean(pendingCity) && JSON.stringify(pendingCity) !== JSON.stringify(savedCity);
+}
 
 async function request(url, options) {
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000), ...options });
@@ -15,6 +26,7 @@ async function request(url, options) {
 search.addEventListener('submit', async (event) => {
   event.preventDefault();
   save.hidden = true;
+  selectCity(undefined);
   const button = event.submitter;
   button.disabled = true;
   try {
@@ -26,34 +38,34 @@ search.addEventListener('submit', async (event) => {
     }));
     results.replaceChildren(...cities.map((city, index) => new Option(city.name, index)));
     save.hidden = cities.length === 0;
-    status.textContent = cities.length ? 'Escolha a cidade para o relógio.' : 'Nenhuma cidade encontrada.';
+    selectCity(cities[results.selectedIndex]);
+    status.textContent = cities.length ? 'Escolha a cidade e salve as alterações.' : 'Nenhuma cidade encontrada.';
   } catch {
     status.textContent = 'Não foi possível buscar cidades. Verifique a conexão e tente novamente.';
   } finally { button.disabled = false; }
 });
 
-save.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const button = event.submitter;
-  button.disabled = true;
-  search.querySelector('button').disabled = true;
-  try {
-    const city = await request(locationEndpoint, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cities[results.selectedIndex]),
-    });
-    status.textContent = `${city.name} salva. Reabra o painel para atualizar o clima agora.`;
+results.addEventListener('change', () => selectCity(cities[results.selectedIndex]));
+
+export async function saveWeatherLocation() {
+  const selected = pendingCity;
+  const city = await request(locationEndpoint, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(selected),
+  });
+  savedCity = city;
+  if (pendingCity === selected) {
+    selectCity(undefined);
+    status.textContent = `${city.name} salva.`;
     save.hidden = true;
-  } catch {
-    status.textContent = 'Não foi possível salvar a cidade. Abra o editor no PC e tente novamente.';
-  } finally {
-    button.disabled = false;
-    search.querySelector('button').disabled = false;
   }
-});
+  return city;
+}
 
 export async function loadWeatherLocation() {
   try {
     const city = await request(locationEndpoint);
+    savedCity = city;
+    document.dispatchEvent(new Event('weather-location-draft'));
     if (status.textContent === 'Carregando cidade…') status.textContent = city?.name ?? 'Nenhuma cidade configurada.';
   } catch {
     if (status.textContent === 'Carregando cidade…') status.textContent = 'Não foi possível carregar a cidade.';

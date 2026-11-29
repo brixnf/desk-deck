@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { config, dataDir } from './data.js';
+import { config, dataDir, saveSpotifyClientId } from './data.js';
 import { runPowerShell } from './lib/powershell.js';
 import { protect, unprotect } from './lib/dpapi.js';
 
-const clientId = (process.env.SPOTIFY_CLIENT_ID ?? config.spotifyClientId).trim();
-export const spotifyPlaylistsEnabled = /^[a-f0-9]{32}$/i.test(clientId ?? '');
+const clientIdPattern = /^[a-f0-9]{32}$/i;
+let clientId = (process.env.SPOTIFY_CLIENT_ID ?? config.spotifyClientId).trim();
+export let spotifyPlaylistsEnabled = clientIdPattern.test(clientId);
 const redirectUri = 'http://127.0.0.1:3000/api/spotify/callback';
 const tokenDir = path.join(dataDir, 'Spotify');
 const playlistId = /^[a-zA-Z0-9]{22}$/;
@@ -139,9 +140,9 @@ function trackFrom(entry) {
   };
 }
 
-function route(method, handle, { callback = false, serial = true } = {}) {
+function route(method, handle, { callback = false, serial = true, requiresConfiguration = true } = {}) {
   return (req, res) => {
-    if (!spotifyPlaylistsEnabled) return json(res, 404, { enabled: false });
+    if (requiresConfiguration && !spotifyPlaylistsEnabled) return json(res, 404, { enabled: false });
     const host = req.headers.host;
     if (host !== '127.0.0.1:3000' && host !== 'localhost:3000') {
       return json(res, 403, { message: 'Acesse pelo endereço local do DeskDeck.' });
@@ -155,7 +156,7 @@ function route(method, handle, { callback = false, serial = true } = {}) {
       return json(res, 403, { message: 'Endereço de retorno inválido.' });
     }
     const params = new URL(req.url, origin).searchParams;
-    const run = () => Promise.resolve().then(() => handle(res, params, origin)).catch(() => {
+    const run = () => Promise.resolve().then(() => handle(res, params, origin, req)).catch(() => {
       if (callback) return returnToDeck(res, origin, 'error');
       json(res, 502, { message: 'Não foi possível concluir a operação com o Spotify. Tente novamente.' });
     });
@@ -174,6 +175,23 @@ function returnToDeck(res, origin, result, returnPath = '/') {
 }
 
 export const spotifyRoutes = {
+  '/api/spotify/configure': route('POST', async (res, _params, _origin, req) => {
+    const submitted = req.headers['x-deskdeck-spotify-client-id'];
+    if (typeof submitted !== 'string' || !clientIdPattern.test(submitted)) {
+      return json(res, 400, { message: 'Cole o Client ID de 32 caracteres do seu app no Spotify.' });
+    }
+    if (process.env.SPOTIFY_CLIENT_ID !== undefined) {
+      return json(res, 409, { message: 'O Client ID deste PC é definido pela variável SPOTIFY_CLIENT_ID.' });
+    }
+    if (spotifyPlaylistsEnabled) {
+      return json(res, 409, { message: 'Este Desk Deck já tem um Client ID configurado. Reabra o editor.' });
+    }
+    await saveSpotifyClientId(submitted);
+    clientId = submitted;
+    spotifyPlaylistsEnabled = true;
+    json(res, 200, { enabled: true, connected: false });
+  }, { requiresConfiguration: false }),
+
   '/api/spotify/status': route('GET', async (res) => {
     json(res, 200, { enabled: true, connected: Boolean(await accessToken()) });
   }),

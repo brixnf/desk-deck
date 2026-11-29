@@ -2,9 +2,9 @@ import { APP_MONITORS, CATALOG, GRID_ROWS, equalAppsGrid, gridColumns, gridOverl
 import { shortcutIcon } from './shortcut-icons.js';
 import { showAudioOutputSettings } from './audio-output-settings.js';
 import { createProfilePage } from './layout-profiles.js';
-import { mountSpotifySettings } from './spotify-settings.js?v=3';
-import { loadWeatherLocation } from './weather-settings.js';
-import { ensurePaired, watchUsbPairing } from './pairing.js?v=3';
+import { mountSpotifySettings } from './spotify-settings.js?v=5';
+import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from './weather-settings.js?v=2';
+import { ensurePaired, watchUsbPairing } from './pairing.js?v=4';
 
 await ensurePaired();
 loadWeatherLocation();
@@ -26,6 +26,9 @@ const catalogSearch = get('catalog-search');
 const catalogList = get('catalog-list');
 const catalogStatus = get('catalog-status');
 const save = get('save');
+const saveSettings = get('save-settings');
+const settings = get('editor-settings');
+get('editor-settings-open').addEventListener('click', () => settings.showModal());
 const undo = get('undo');
 const reset = get('reset');
 const feedback = get('feedback');
@@ -51,7 +54,7 @@ let selectedWidget = null;
 let widgetDrag;
 
 const tab = () => draft.find((page) => page.id === selected);
-const dirty = () => JSON.stringify(draft) !== JSON.stringify(snapshot.pages);
+const dirty = () => Boolean(draft && snapshot) && JSON.stringify(draft) !== JSON.stringify(snapshot.pages);
 const option = (text, value) => new Option(text, value);
 
 function message(text, error = false) {
@@ -60,10 +63,14 @@ function message(text, error = false) {
 }
 
 function updateToolbar() {
-  save.disabled = busy || !dirty() || draft.some((page) => !page.title.trim());
-  undo.disabled = busy || !snapshot.canUndo || dirty();
-  reset.disabled = busy;
+  const cannotSave = busy || (dirty() && draft.some((page) => !page.title.trim()));
+  save.disabled = cannotSave || !(dirty() || weatherLocationDirty());
+  saveSettings.disabled = busy || !weatherLocationDirty();
+  undo.disabled = busy || !snapshot?.canUndo || dirty();
+  reset.disabled = busy || !snapshot;
 }
+
+document.addEventListener('weather-location-draft', updateToolbar);
 
 function move(items, from, to) {
   items.splice(to, 0, items.splice(from, 1)[0]);
@@ -750,23 +757,37 @@ function load(data) {
 async function apply(operation, notice) {
   busy = true;
   editor.inert = true;
+  settings.inert = true;
   updateToolbar();
-  message('Aplicando layout…');
+  message('Salvando alterações…');
+  let layoutSaved = false;
   try {
-    const response = await fetch('/api/layout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operation, revision: snapshot.revision, pages: operation === 'save' ? draft : undefined }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message);
-    load(data);
+    if (operation !== 'save-settings' && (operation !== 'save' || dirty())) {
+      const response = await fetch('/api/layout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation, revision: snapshot.revision, pages: operation === 'save' ? draft : undefined }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message);
+      load(data);
+      layoutSaved = true;
+    }
+    if ((operation === 'save' || operation === 'save-settings') && weatherLocationDirty()) {
+      try {
+        await saveWeatherLocation();
+      } catch {
+        get('weather-status').textContent = 'Não foi possível salvar a cidade. Tente novamente.';
+        throw new Error(layoutSaved ? 'Layout salvo. Não foi possível salvar a cidade. Tente novamente.' : 'Não foi possível salvar a cidade. Tente novamente.');
+      }
+    }
     message(notice);
   } catch (error) {
     message(error.message || 'Não foi possível aplicar o layout.', true);
   } finally {
     busy = false;
     editor.inert = false;
+    settings.inert = false;
     updateToolbar();
   }
 }
@@ -831,7 +852,8 @@ uniformWidgets.addEventListener('click', () => {
   render();
   message('Widgets distribuídos por toda a grade. Salve para aplicar ao painel.');
 });
-save.addEventListener('click', () => apply('save', 'Layout salvo. Os painéis conectados serão atualizados.'));
+save.addEventListener('click', () => apply('save', 'Alterações salvas. Os painéis conectados serão atualizados.'));
+saveSettings.addEventListener('click', () => apply('save-settings', 'Cidade salva. Os painéis conectados serão atualizados.'));
 get('export-layout').addEventListener('click', () => {
   if (!draft) return;
   const url = URL.createObjectURL(new Blob([JSON.stringify({ pages: draft }, null, 2)], { type: 'application/json' }));
@@ -882,7 +904,7 @@ reset.addEventListener('click', () => {
   apply('default', 'Layout padrão restaurado.');
 });
 window.addEventListener('beforeunload', (event) => {
-  if (!draft || !dirty()) return;
+  if (!dirty() && !weatherLocationDirty()) return;
   event.preventDefault();
   event.returnValue = '';
 });

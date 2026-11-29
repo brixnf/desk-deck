@@ -104,6 +104,10 @@ button:not(:disabled):hover { border-color: var(--accent); }
 .audio-output-settings summary { cursor: pointer; font-weight: 650; }
 .audio-output-settings .fields { margin-top: 12px; }
 .audio-output-settings select { width: min(100%, 310px); }
+.editor-settings { color: var(--editor-text); background: var(--panel); width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); }
+.editor-settings::backdrop { background: #0009; }
+.editor-settings > .heading { margin-bottom: 12px; }
+.editor-settings form { margin: 0; }
 ol { padding: 0; list-style: none; margin: 10px 0; display: grid; gap: 7px; }
 li { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; border-radius: 8px; padding: 4px; background: var(--row); }
 #cards { gap: 4px; }

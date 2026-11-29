@@ -25,7 +25,7 @@ function condition(code) {
   return ['Trovoadas', 'storm'];
 }
 
-export function weather(el, preview = false) {
+export function weather(el, preview = false, bus) {
   el.innerHTML = `
     <div class="weather-reading">
       <svg class="weather-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true" hidden></svg>
@@ -51,33 +51,34 @@ export function weather(el, preview = false) {
     return;
   }
 
+  let revision = 0;
+  function unavailable(message) {
+    temperature.textContent = '— °C';
+    description.textContent = message;
+    icon.setAttribute('hidden', '');
+  }
+
   async function update() {
+    const requested = ++revision;
     try {
-      const settings = await fetch('/api/weather-location', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (!settings.ok) throw new Error('Localização indisponível');
-      const location = await settings.json();
+      const response = await fetch('/api/weather-current', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) throw new Error('Clima indisponível');
+      const { location, reading } = await response.json();
+      if (requested !== revision) return;
+      city.textContent = location ?? '';
       if (!location) {
-        city.textContent = '';
-        description.textContent = 'Escolha a cidade no editor';
+        unavailable('Escolha a cidade no editor');
         return;
       }
-      const { name, latitude, longitude } = location;
-      city.textContent = name;
-      const params = new URLSearchParams({ latitude, longitude, current: 'temperature_2m,weather_code' });
-      const response = await fetch('https://api.open-meteo.com/v1/forecast?' + params, { signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error('Clima indisponível');
-      const { current } = await response.json();
-      if (!Number.isFinite(current?.temperature_2m) || !Number.isFinite(current?.weather_code)) {
-        throw new Error('Clima indisponível');
-      }
-      render(current.temperature_2m, current.weather_code);
+      if (!reading) return unavailable('Clima indisponível. Tentando novamente.');
+      render(reading.temperature, reading.code);
     } catch {
-      temperature.textContent = '— °C';
-      description.textContent = 'Clima indisponível';
-      icon.setAttribute('hidden', '');
+      if (requested === revision) unavailable('Clima indisponível. Tentando novamente.');
     }
   }
 
   update();
-  setInterval(update, 15 * 60_000);
+  bus.addEventListener('weather-location', update);
+  bus.addEventListener('status', ({ detail }) => { if (detail === 'online') update(); });
+  setInterval(update, 60_000);
 }
