@@ -13,6 +13,7 @@ async function request(endpoint, method = 'GET', headers) {
 export async function mountSpotifySettings() {
   const settings = document.getElementById('spotify-settings');
   const status = document.getElementById('spotify-status');
+  const connectedBadge = document.getElementById('spotify-connected-badge');
   const connect = document.getElementById('spotify-connect');
   const disconnect = document.getElementById('spotify-disconnect');
   const setup = document.getElementById('spotify-setup');
@@ -21,7 +22,6 @@ export async function mountSpotifySettings() {
   const url = new URL(location.href);
   const result = url.searchParams.get('spotify');
   if (result) {
-    settings.open = true;
     const dialog = settings.closest('dialog');
     if (dialog && !dialog.open) dialog.showModal();
     url.searchParams.delete('spotify');
@@ -35,6 +35,7 @@ export async function mountSpotifySettings() {
     setup.hidden = data.enabled !== false;
     connect.textContent = data.connected ? 'Reconectar Spotify' : 'Conectar Spotify';
     disconnect.hidden = data.connected !== true;
+    connectedBadge.hidden = data.connected !== true;
     status.textContent = notice ?? data.message ?? (data.enabled === false
       ? 'Cole o Client ID do aplicativo que você já cadastrou. Na primeira configuração, cadastre http://127.0.0.1:3000/api/spotify/callback como URI de redirecionamento no Spotify.'
       : data.connected ? 'Conta conectada.' : 'Conta desconectada.');

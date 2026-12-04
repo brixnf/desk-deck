@@ -36,7 +36,7 @@ node .\server\index.js --lan 192.168.1.20 --open
 
 No PC, acesse o editor em `http://127.0.0.1:3000/editor`. No celular, acesse `http://192.168.1.20:3000`, substitua o exemplo pelo IP do desktop e toque em **Vincular a este PC**. Compare o número mostrado no celular com o do editor e pressione **Autorizar** no PC.
 
-Com o APK que aceita conexão pela rede, abra **Conectar celular por Wi-Fi** no editor, escaneie o QR code com a câmera do Android e toque em **Abrir no aplicativo** na página que aparecer. Confirme no app e faça o pareamento pelo mesmo código. O app guarda o endereço para reabrir o painel.
+Com o APK que aceita conexão pela rede, use **Conectar por Wi-Fi** no cabeçalho do editor. No modal, escaneie o QR code com a câmera do Android e toque em **Abrir no aplicativo**. Compare o código mostrado no celular com o pedido de autorização no editor. O app guarda o endereço para reabrir o painel.
 
 Se o Windows pedir acesso para o Node.js, permita na rede privada. O modo de teste usa HTTP e deve ser usado em uma rede local de confiança. Para voltar ao modo padrão, encerre o processo e inicie novamente sem `--lan`.
 
@@ -47,6 +47,12 @@ Ao instalar o APK pelo instalador interativo, o editor abre no PC pronto para co
 Para revogar todos os acessos, pare o Desk Deck, apague apenas `pareamento.txt` e inicie o servidor novamente. Ele gera um novo código.
 
 No navegador do **PC**, entre no [editor do Desk Deck](http://127.0.0.1:3000/editor). Selecione uma aba, adicione ou mova os widgets e salve. A integração do Spotify é opcional. [Configurar o Spotify](SPOTIFY.md)
+
+Use **Tema do editor** para escolher Claro ou Escuro. Em **Pré-visualizar**, teste Paisagem e Retrato antes de salvar. Em **Editar**, use a alça da aba para reordenar. Pelo teclado, selecione a alça com Tab e use as setas para cima ou para baixo. Para conferir no celular Android pareado, salve pelo editor no PC e abra o painel do Desk Deck no aparelho.
+
+O cabeçalho mostra o diagnóstico do túnel USB e indica quando há alterações pendentes. No menu **Layout**, você pode desfazer o último salvamento, exportar ou importar o layout e restaurar o padrão.
+
+Abra **Configurações** para ver o status da conta Spotify e a cidade que o relógio usa. Pressione Esc ou use **Fechar** para voltar ao editor.
 
 ### Atualizar, reparar ou desinstalar
 

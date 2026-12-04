@@ -524,6 +524,14 @@ html, body {
 .dot[aria-current]::before { width: 13px; background: var(--accent); }
 
 .connection { display: flex; align-items: center; gap: .5em; font-size: .8rem; }
+.connection-transport {
+  flex: none;
+  padding: .08em .55em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .connection::before {
   content: "";
   width: .45em;

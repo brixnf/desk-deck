@@ -9,7 +9,7 @@
     if (location.protocol === 'file:') location.replace('http://127.0.0.1:3000/editor');
     try { document.documentElement.dataset.editorTheme = localStorage.getItem('deskdeck.editor-theme') === 'light' ? 'light' : 'dark'; } catch {}
   </script>
-  <link rel="stylesheet" href="/css/editor.css?v=105">
+  <link rel="stylesheet" href="/css/editor.css?v=108">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
   <title>Editor de layout · DeskDeck</title>
 </head>
@@ -20,6 +20,7 @@
       <div>
         <span class="brand-name">DeskDeck</span>
         <h1>Editor de layout</h1>
+        <p id="usb-diagnostic">Verificando conexão USB…</p>
       </div>
     </div>
     <div class="toolbar">
@@ -27,28 +28,40 @@
         <select id="editor-theme"><option value="dark">Escuro</option><option value="light">Claro</option></select>
       </label>
       <details class="toolbar-menu">
-        <summary>Layout</summary>
-        <div>
-      <button id="undo" disabled>Desfazer último salvamento</button>
-      <button id="export-layout" type="button">Exportar layout</button>
-      <button id="import-layout" type="button">Importar layout</button>
-      <input id="layout-file" type="file" accept=".json,application/json" hidden>
-      <button id="reset" disabled>Restaurar padrão</button>
+        <summary>Layout<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="layout-actions">
+          <button id="undo" class="ghost" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10"/></svg>Desfazer último salvamento</button>
+          <button id="export-layout" class="ghost" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg>Exportar layout</button>
+          <button id="import-layout" class="ghost" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M4 16v4h16v-4"/></svg>Importar layout</button>
+          <input id="layout-file" type="file" accept=".json,application/json" hidden>
+          <div class="layout-actions-danger">
+            <button id="reset" class="ghost danger" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1 7"/></svg>Restaurar padrão</button>
+          </div>
         </div>
       </details>
       <button id="editor-settings-open" type="button" aria-haspopup="dialog">Configurações</button>
-      <button id="save" class="primary" disabled>Salvar alterações</button>
+      <button id="lan-pairing-open" type="button" aria-haspopup="dialog" hidden>Conectar por Wi-Fi</button>
+      <div class="save-group">
+        <span id="unsaved-changes" hidden>Alterações pendentes</span>
+        <button id="save" class="primary" disabled>Salvar alterações</button>
+      </div>
     </div>
   </header>
   <div class="editor-status">
-    <p id="usb-diagnostic">Verificando conexão USB…</p>
     <p id="feedback" role="status">Carregando layout…</p>
   </div>
-  <details id="lan-pairing" class="panel audio-output-settings" hidden>
-    <summary>Conectar celular por Wi-Fi</summary>
-    <p class="preview-note">Escaneie com a câmera do celular e toque em Abrir no aplicativo. Depois, confira o código de pareamento neste editor.</p>
-    <img width="180" height="180" alt="QR code para conectar ao Desk Deck pela rede local">
-  </details>
+  <dialog id="lan-pairing" class="panel editor-settings" aria-labelledby="lan-pairing-title">
+    <div class="heading">
+      <h2 id="lan-pairing-title">Conectar celular por Wi-Fi</h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </div>
+    <ol class="pairing-steps">
+      <li>Escaneie o QR code com a câmera do Android.</li>
+      <li>Toque em <strong>Abrir no aplicativo</strong>.</li>
+      <li>Compare o código mostrado no celular com o pedido de autorização no editor.</li>
+    </ol>
+    <img class="pairing-qr" width="240" height="240" alt="QR code para conectar ao Desk Deck pela rede local">
+  </dialog>
   <details id="usb-pairing" class="panel audio-output-settings" hidden>
     <summary>Autorizar celular</summary>
     <div class="pairing-request">
@@ -63,8 +76,11 @@
       <h2 id="editor-settings-title">Configurações</h2>
       <form method="dialog"><button type="submit">Fechar</button></form>
     </div>
-  <details id="spotify-settings" class="panel audio-output-settings">
-    <summary>Spotify</summary>
+  <section id="spotify-settings" class="settings-card" aria-labelledby="spotify-settings-title">
+    <div class="heading">
+      <h2 id="spotify-settings-title">Spotify</h2>
+      <span id="spotify-connected-badge" class="connection-badge" hidden>Conectado</span>
+    </div>
     <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
     <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
     <form id="spotify-configure" class="fields" hidden>
@@ -72,10 +88,11 @@
       <button type="submit">Salvar Client ID</button>
     </form>
     <a id="spotify-setup" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" hidden>Abrir Spotify for Developers</a>
-    <button id="spotify-disconnect" type="button" hidden>Desconectar Spotify</button>
-  </details>
-  <details class="panel audio-output-settings">
-    <summary>Cidade e clima</summary>
+    <button id="spotify-disconnect" class="danger" type="button" hidden>Desconectar Spotify</button>
+  </section>
+  <section class="settings-card" aria-labelledby="weather-settings-title">
+    <h2 id="weather-settings-title">Cidade e clima</h2>
+    <p id="weather-current" class="weather-current" hidden></p>
     <p id="weather-status" class="preview-note" role="status">Carregando cidade…</p>
     <form id="weather-search">
       <label for="weather-city">Buscar cidade</label>
@@ -87,12 +104,15 @@
       <select id="weather-results"></select>
       <button id="save-settings" class="primary" type="button" disabled>Salvar alterações</button>
     </div>
-  </details>
+  </section>
   </dialog>
   <main id="editor" data-mode="preview" hidden>
     <aside class="panel tab-panel">
-      <div class="heading"><h2>Abas</h2><button id="add-tab">Nova aba</button></div>
-      <button id="add-profile" type="button" aria-haspopup="dialog">Perfis prontos</button>
+      <div class="heading"><h2>Abas</h2><button id="add-tab">+ Nova aba</button></div>
+      <button id="add-profile" type="button" aria-haspopup="dialog">
+        Perfis prontos
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
       <ol id="tabs"></ol>
     </aside>
     <section class="panel workspace" aria-labelledby="selected-tab-title">
@@ -113,9 +133,9 @@
         <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
         <div class="fields">
           <label>Nome da aba<input id="title" maxlength="32"></label>
-          <button id="remove-tab">Remover aba</button>
+          <button id="remove-tab" class="danger">Remover aba</button>
           <button id="uniform-widgets" type="button">Uniformizar widgets</button>
-          <button id="remove-widget" type="button" disabled>Remover widget</button>
+          <button id="remove-widget" class="danger" type="button" disabled>Remover widget</button>
         </div>
         <details class="panel audio-output-settings" hidden>
           <summary>Configurar saídas de áudio</summary>
@@ -166,6 +186,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=109"></script>
+  <script type="module" src="/js/editor.js?v=112"></script>
 </body>
 </html>

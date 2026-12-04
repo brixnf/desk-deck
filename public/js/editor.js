@@ -2,16 +2,18 @@ import { APP_MONITORS, CATALOG, GRID_ROWS, equalAppsGrid, gridColumns, gridOverl
 import { shortcutIcon } from './shortcut-icons.js';
 import { showAudioOutputSettings } from './audio-output-settings.js';
 import { createProfilePage } from './layout-profiles.js';
-import { mountSpotifySettings } from './spotify-settings.js?v=5';
-import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from './weather-settings.js?v=2';
+import { mountSpotifySettings } from './spotify-settings.js?v=6';
+import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from './weather-settings.js?v=3';
 import { ensurePaired, watchUsbPairing } from './pairing.js?v=4';
 
 await ensurePaired();
 loadWeatherLocation();
 watchUsbPairing();
 const lanPairing = document.getElementById('lan-pairing');
+const lanPairingOpen = document.getElementById('lan-pairing-open');
 const lanQr = lanPairing.querySelector('img');
-lanQr.addEventListener('load', () => { lanPairing.hidden = false; }, { once: true });
+lanPairingOpen.addEventListener('click', () => lanPairing.showModal());
+lanQr.addEventListener('load', () => { lanPairingOpen.hidden = false; }, { once: true });
 lanQr.src = '/api/pairing/lan-qr';
 
 const get = (id) => document.getElementById(id);
@@ -30,6 +32,7 @@ const catalogSearch = get('catalog-search');
 const catalogList = get('catalog-list');
 const catalogStatus = get('catalog-status');
 const save = get('save');
+const unsavedChanges = get('unsaved-changes');
 const saveSettings = get('save-settings');
 const settings = get('editor-settings');
 get('editor-settings-open').addEventListener('click', () => settings.showModal());
@@ -67,10 +70,14 @@ function message(text, error = false) {
 }
 
 function updateToolbar() {
-  const cannotSave = busy || (dirty() && draft.some((page) => !page.title.trim()));
-  save.disabled = cannotSave || !(dirty() || weatherLocationDirty());
-  saveSettings.disabled = busy || !weatherLocationDirty();
-  undo.disabled = busy || !snapshot?.canUndo || dirty();
+  const layoutDirty = dirty();
+  const weatherDirty = weatherLocationDirty();
+  const hasChanges = layoutDirty || weatherDirty;
+  const cannotSave = busy || (layoutDirty && draft.some((page) => !page.title.trim()));
+  unsavedChanges.hidden = !hasChanges;
+  save.disabled = cannotSave || !hasChanges;
+  saveSettings.disabled = busy || !weatherDirty;
+  undo.disabled = busy || !snapshot?.canUndo || layoutDirty;
   reset.disabled = busy || !snapshot;
 }
 
@@ -131,6 +138,13 @@ function button(label, description, action, disabled = false) {
   return element;
 }
 
+const tabIcons = new Map([
+  ['sistema', 'desktop'],
+  ['acoes', 'replay'],
+  ['midia', 'soundpadFirst'],
+  ['baterias', 'batteryLow'],
+]);
+
 function renderTabs() {
   tabs.replaceChildren(...draft.map((page, i) => {
     const row = document.createElement('li');
@@ -139,11 +153,16 @@ function renderTabs() {
       selectedWidget = null;
       render();
     });
+    choose.className = 'tab-select ghost';
+    const label = document.createElement('span');
+    label.textContent = choose.textContent;
+    choose.innerHTML = shortcutIcon(tabIcons.get(page.id) ?? 'splitWindows', 'tab-icon');
+    choose.append(label);
     if (selected === page.id) choose.setAttribute('aria-current', 'page');
     row.append(choose);
     if (editor.dataset.mode === 'edit') {
       const handle = button('⠿', 'Arrastar ' + (page.title || 'aba') + ' para reordenar', () => {});
-      handle.className = 'drag-handle';
+      handle.className = 'drag-handle ghost';
       handle.addEventListener('keydown', (event) => {
         const offset = { ArrowUp: -1, ArrowDown: 1 }[event.key];
         if (!offset) return;
@@ -897,8 +916,14 @@ async function updateUsbStatus() {
   const output = get('usb-diagnostic');
   try {
     const response = await fetch('/api/usb-status');
-    output.textContent = (await response.json()).message;
-  } catch { output.textContent = 'Diagnóstico USB indisponível.'; }
+    if (!response.ok) throw new Error('Diagnóstico USB indisponível');
+    const { state, message } = await response.json();
+    output.textContent = message;
+    output.dataset.state = state;
+  } catch {
+    output.textContent = 'Diagnóstico USB indisponível.';
+    output.dataset.state = 'unavailable';
+  }
 }
 updateUsbStatus();
 setInterval(updateUsbStatus, 5000);

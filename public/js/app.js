@@ -349,24 +349,28 @@ const widgets = {
     });
   },
   clock(cfg, el) {
-    el.innerHTML = '<p class="connection offline">PC desconectado</p><div class="clock-face"><div class="big">--:--</div><span class="clock-seconds"></span></div><p class="small clock-date"></p><div class="clock-weather"></div>';
+    el.innerHTML = '<p class="connection offline"><span>PC desconectado</span><span class="connection-transport" hidden></span></p><div class="clock-face"><div class="big">--:--</div><span class="clock-seconds"></span></div><p class="small clock-date"></p><div class="clock-weather"></div>';
     const big = el.querySelector('.big');
     const seconds = el.querySelector('.clock-seconds');
     weather(el.querySelector('.clock-weather'), previewMode, bus);
     const connection = el.querySelector('.connection');
+    const [pcName, transport] = connection.children;
+    const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
+    transport.textContent = /Android/i.test(navigator.userAgent) ? (local ? 'USB' : 'Wi-Fi') : (local ? 'Local' : 'Rede');
     let hostname = '';
     const date = el.querySelector('.clock-date');
     const format = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
     bus.addEventListener('status', (e) => {
       connection.className = `connection ${e.detail}`;
-      connection.textContent = e.detail === 'online' ? (hostname ? `PC - ${hostname}` : 'PC conectado') : 'PC desconectado';
-      if (e.detail === 'offline' && lastPcReply) connection.textContent += ' · Última resposta ' + new Date(lastPcReply).toLocaleTimeString('pt-BR');
+      transport.hidden = previewMode || e.detail !== 'online';
+      pcName.textContent = e.detail === 'online' ? (hostname ? `PC - ${hostname}` : 'PC conectado') : 'PC desconectado';
+      if (e.detail === 'offline' && lastPcReply) pcName.textContent += ' · Última resposta ' + new Date(lastPcReply).toLocaleTimeString('pt-BR');
     });
     bus.addEventListener('data', (e) => {
       if (e.detail.source !== cfg.source) return;
       if (e.detail.payload.hostname && hostname !== e.detail.payload.hostname) {
         hostname = e.detail.payload.hostname;
-        connection.textContent = `PC - ${hostname}`;
+        pcName.textContent = `PC - ${hostname}`;
       }
       big.textContent = e.detail.payload.time.slice(0, 5);
       seconds.textContent = e.detail.payload.time.slice(6, 8);
