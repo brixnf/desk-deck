@@ -1,5 +1,5 @@
 import ping from './ping.js';
-import volume, { adjustMediaVolume } from './volume.js';
+import volume, { adjustMediaVolume, setMediaVolume } from './volume.js';
 import screenshot from './screenshot.js';
 import media from './media.js';
 import shortcut from './shortcut.js';
@@ -24,7 +24,8 @@ export const actions = {
   'split-windows': splitWindows,
   'list-split-windows': listSplitWindows,
   'media-volume': adjustMediaVolume,
-  'media-volume-set': ({ level } = {}) => setEndpointVolume(level),
+  'media-volume-set': setMediaVolume,
+  'endpoint-volume-set': ({ level } = {}) => setEndpointVolume(level),
   'microphone-mute': toggleMicrophoneMute,
   'switch-audio-output': switchAudioOutput,
   'lock-pc': lock,

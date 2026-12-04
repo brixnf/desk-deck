@@ -20,8 +20,8 @@ const descriptions = {
   storage: 'Mostra o espaço livre e a capacidade de cada unidade local.',
   'vram.percent': 'Mostra a memória dedicada usada e o total da primeira GPU NVIDIA.',
   nowplaying: 'Mostra a faixa atual, a capa e o progresso quando disponíveis.',
-  volumeSlider: 'Ajusta o volume do Windows pela barra ou pelos botões − e +.',
-  volumeDial: 'Ajusta o volume da saída de áudio padrão do Windows pelo seletor giratório ou pela barra.',
+  volumeSlider: 'Na aba Mídia, ajusta a fonte selecionada. Nas demais abas, ajusta o volume do Windows.',
+  volumeDial: 'Na aba Mídia, ajusta a fonte selecionada. Nas demais abas, ajusta o volume do Windows.',
   spotifyPlaylists: 'Lista suas playlists quando a integração do Spotify está ativada.',
   'microphone-mute': 'Alterna o mudo do microfone padrão de comunicação do Windows.',
   screenshot: 'Abre a ferramenta de recorte do Windows.',
@@ -47,7 +47,9 @@ function describe(widget, label) {
     const { key, steps } = widget.params;
     if (key === 'mute') return 'Alterna o mudo da saída de áudio do Windows.';
     const change = key === 'up' ? 'Aumenta' : 'Diminui';
-    return `${change} o volume do Windows em ${steps ? steps * 2 : 5} pontos percentuais.`;
+    return widget.action === 'media-volume'
+      ? `${change} o volume da fonte de mídia em 5 pontos percentuais.`
+      : `${change} o volume em ${steps ? steps * 2 : 5} pontos percentuais.`;
   }
   return descriptions[widget.value ?? widget.shortcutIcon ?? widget.params?.key] ??
     descriptions[widget.action ?? widget.type] ?? 'Adiciona este widget à aba.';
@@ -71,7 +73,7 @@ const defaultMedia = DEFAULT_LAYOUT.find(({ id }) => id === 'midia');
 const mediaVolumeButtons = ['down', 'up'].map((key) => registerWidget(defaultMedia, {
   type: 'button', label: key === 'down' ? 'Volume −' : 'Volume +',
   icon: key === 'down' ? 'volumeDown' : 'volumeUp', action: 'media-volume',
-  params: { key }, hint: 'Volume do Windows', span: 3,
+  params: { key }, hint: 'Volume da mídia', span: 3,
 }));
 const mediaVolumeDial = registerWidget(defaultMedia, {
   type: 'volumeDial', label: 'Volume giratório', source: 'audio', span: 6, defaultSize: { span: 6, rows: 3 },

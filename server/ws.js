@@ -2,16 +2,22 @@ import { WebSocketServer } from 'ws';
 import { providers } from './providers/index.js';
 import { actions } from './actions/index.js';
 import { layoutStore } from './layout.js';
-import { hasLocalOrigin } from './local-request.js';
+import { hasPanelOrigin } from './local-request.js';
 import { isPaired } from './pairing.js';
 import { onWeatherLocationChange } from './weather-location.js';
 
-export function attachWebSocket(server) {
+export function attachWebSocket(server, lanServer) {
   const wss = new WebSocketServer({
-    server,
+    noServer: true,
     maxPayload: 8192,
-    verifyClient: ({ req }) => hasLocalOrigin(req) && isPaired(req),
+    verifyClient: ({ req }) => hasPanelOrigin(req) && isPaired(req),
   });
+  const upgrade = (req, socket, head) => {
+    wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
+  };
+  server.on('upgrade', upgrade);
+  lanServer?.on('upgrade', upgrade);
+  server.once('close', () => wss.close());
 
   const broadcast = (msg) => {
     const text = JSON.stringify(msg);

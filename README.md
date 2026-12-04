@@ -26,6 +26,20 @@ Se preferir usar o **Windows PowerShell 5.1**, cole a linha abaixo. O comando ba
 
 O painel abre no navegador. O Android 7 é a versão mínima pretendida. O teste em um aparelho com essa versão ainda está pendente.
 
+#### Teste pela rede local
+
+O desktop pode ficar no cabo Ethernet e o celular no Wi-Fi da mesma rede. No desktop, use `ipconfig` para descobrir o IPv4 do adaptador Ethernet. Encerre a instância que estiver rodando e, a partir do código do projeto, execute o comando abaixo com o IPv4 do seu PC.
+
+```powershell
+node .\server\index.js --lan 192.168.1.20 --open
+```
+
+No PC, acesse o editor em `http://127.0.0.1:3000/editor`. No celular, acesse `http://192.168.1.20:3000`, substitua o exemplo pelo IP do desktop e toque em **Vincular a este PC**. Compare o número mostrado no celular com o do editor e pressione **Autorizar** no PC.
+
+Com o APK que aceita conexão pela rede, abra **Conectar celular por Wi-Fi** no editor, escaneie o QR code com a câmera do Android e toque em **Abrir no aplicativo** na página que aparecer. Confirme no app e faça o pareamento pelo mesmo código. O app guarda o endereço para reabrir o painel.
+
+Se o Windows pedir acesso para o Node.js, permita na rede privada. O modo de teste usa HTTP e deve ser usado em uma rede local de confiança. Para voltar ao modo padrão, encerre o processo e inicie novamente sem `--lan`.
+
 ### 3. Personalize o painel
 
 Ao instalar o APK pelo instalador interativo, o editor abre no PC pronto para confirmar o vínculo. Para abrir o painel pelo menu Iniciar, use **Abrir Desk Deck**. No Android, toque em **Vincular a este PC**, confira se o número exibido coincide com o do editor e clique em **Autorizar**. O pedido expira em dois minutos. O código de `%APPDATA%\DeskDeck\pareamento.txt` continua disponível para recuperação.

@@ -4,9 +4,9 @@ import { historyChart } from './history.js';
 import { weather } from './weather.js?v=2';
 import { shortcutIcon } from './shortcut-icons.js';
 import { mountCodexLimits } from './codex-limits.js';
-import { mountVolumeControl } from './volume-control.js';
+import { mountVolumeControl } from './volume-control.js?v=2';
 import { coverAccent } from './media-accent.js';
-import { ensurePaired } from './pairing.js?v=4';
+import { ensurePaired } from './pairing.js?v=5';
 
 await ensurePaired({ offerUsb: window.parent === window });
 
@@ -277,12 +277,14 @@ function formatMediaTime(seconds) {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${rest}`;
 }
 
-function volumeWidget(cfg, el) {
+function volumeWidget(cfg, el, _playConfig, pageId) {
+  const media = pageId === 'midia';
+  const action = media ? 'media-volume-set' : 'endpoint-volume-set';
   mountVolumeControl(el, {
-    bus, source: cfg.source, preview: previewMode, rotary: cfg.type === 'volumeDial',
-    requestVolume(level) {
+    bus, source: media ? 'media' : cfg.source, action, preview: previewMode, rotary: cfg.type === 'volumeDial',
+    requestVolume(level, sessionId) {
       const requestId = ++nextRequestId;
-      if (send({ type: 'action', id: 'media-volume-set', params: { level }, requestId })) return requestId;
+      if (send({ type: 'action', id: action, params: { level, sessionId }, requestId })) return requestId;
     },
   });
 }
@@ -468,7 +470,9 @@ const widgets = {
       renderRate(network?.up, up, upUnit);
     });
   },
-  button(cfg, el) {
+  button(cfg, el, _playConfig, pageId) {
+    const action = pageId === 'midia' && cfg.action === 'volume' && ['up', 'down'].includes(cfg.params?.key)
+      ? 'media-volume' : cfg.action;
     el.classList.add('btn');
     if (cfg.icon) el.dataset.mediaControl = cfg.params.key;
     if (cfg.logo) el.dataset.app = cfg.params.app;
@@ -478,7 +482,7 @@ const widgets = {
       ${cfg.logo ? `<img class="app-logo" src="${cfg.logo}" alt="">` : ''}
       ${cfg.shortcutIcon ? shortcutIcon(cfg.shortcutIcon) : ''}
       <span class="btn-label"></span>
-      <span class="small">${cfg.hint ?? (cfg.icon || cfg.logo || cfg.shortcutIcon ? '' : 'toque para usar')}</span>`;
+      <span class="small">${action === 'media-volume' ? 'Volume da mídia' : cfg.hint ?? (cfg.icon || cfg.logo || cfg.shortcutIcon ? '' : 'toque para usar')}</span>`;
     el.querySelector('.btn-label').textContent = cfg.label;
     const small = el.querySelector('.small');
     if (cfg.action === 'media' && cfg.params.key === 'playpause') {
@@ -543,7 +547,7 @@ const widgets = {
     function runAction(params) {
       const requestId = ++nextRequestId;
       waitingFor = requestId;
-      if (!send({ type: 'action', id: cfg.action, params, requestId })) {
+      if (!send({ type: 'action', id: action, params, requestId })) {
         waitingFor = undefined;
         feedback(false, 'PC desconectado');
         return;
@@ -559,6 +563,7 @@ const widgets = {
         const params = { ...cfg.params };
         if (cfg.monitor) params.monitor = cfg.monitor;
         if (cfg.action === 'media' && selectedMedia !== undefined) params.sessionId = selectedMedia;
+        if (action === 'media-volume') params.sessionId = selectedMedia ?? mediaSnapshot?.sessionId;
         runAction(params);
         return;
       }
@@ -578,11 +583,11 @@ const widgets = {
       }
     });
     bus.addEventListener('action_result', ({ detail }) => {
-      if (detail.id !== cfg.action) return;
+      if (detail.id !== action) return;
       if (waitingFor !== undefined && detail.requestId === waitingFor) {
         waitingFor = undefined;
         feedback(detail.ok, detail.message);
-      } else if (cfg.action === 'media-volume' && detail.ok && waitingFor === undefined) {
+      } else if (action === 'media-volume' && detail.ok && waitingFor === undefined) {
         small.textContent = detail.message;
       }
     });
@@ -805,7 +810,7 @@ function renderPages() {
             <div class="playlist-item"><span class="playlist-cover" aria-hidden="true"></span>Fim de semana</div>
           </div>`;
       } else {
-        const activate = widgets[cfg.type]?.(cfg, el, playConfig);
+        const activate = widgets[cfg.type]?.(cfg, el, playConfig, page.id);
         if (cfg.type === 'spotifyPlaylists') {
           const activates = playlistActivators.get(i) ?? [];
           activates.push(activate);
@@ -1033,7 +1038,7 @@ function showPreview(pages, selected, spotifyPlaylistsEnabled) {
     audio: { microphone: false, output: false, level: 42 },
     'night-light': { enabled: false },
     batteries: { devices: [{ kind: 'mouse', name: 'Delux M900 Pro', percent: 72 }, { kind: 'controller', name: 'Controle XInput 1', level: 'Baixa' }] },
-    media: { status: 'Playing', app: 'chrome', title: 'Faixa de exemplo', artist: 'Artista', position: 42, duration: 175 },
+    media: { status: 'Playing', app: 'chrome', title: 'Faixa de exemplo', artist: 'Artista', position: 42, duration: 175, volumeLevel: 42 },
   };
   for (const [source, payload] of Object.entries(samples)) emit('data', { source, payload });
 }

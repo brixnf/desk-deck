@@ -1,6 +1,8 @@
 package app.deskdeck.panel;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -23,6 +25,7 @@ public final class MainActivity extends Activity {
     private static final String PANEL = "http://127.0.0.1:3000/";
     private WebView web;
     private LinearLayout offline;
+    private String panel = PANEL;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -52,7 +55,7 @@ public final class MainActivity extends Activity {
         offline.addView(title);
         TextView message = new TextView(this);
         message.setGravity(Gravity.CENTER);
-        message.setText("Conecte o celular por USB e deixe o Desk Deck rodando no PC.");
+        message.setText("Deixe o Desk Deck aberto no PC. Para conectar pelo Wi-Fi, escaneie o QR code do editor com a câmera do celular.");
         message.setTextColor(Color.rgb(181, 190, 203));
         message.setTextSize(14);
         offline.addView(message);
@@ -70,12 +73,18 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams retryLayout = new LinearLayout.LayoutParams(-2, -2);
         retryLayout.topMargin = dp(10);
         offline.addView(retry, retryLayout);
+        Button usb = new Button(this);
+        usb.setText("Usar USB");
+        usb.setAllCaps(false);
+        usb.setOnClickListener(view -> selectPanel(PANEL));
+        offline.addView(usb, new LinearLayout.LayoutParams(-2, -2));
         screen.addView(offline, new FrameLayout.LayoutParams(-1, -1));
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri target = request.getUrl();
-                return !"http".equals(target.getScheme()) || !"127.0.0.1".equals(target.getHost())
-                    || target.getPort() != 3000;
+                Uri active = Uri.parse(panel);
+                return !"http".equals(target.getScheme()) || !active.getHost().equals(target.getHost())
+                    || target.getPort() != active.getPort();
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -86,11 +95,53 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(screen);
-        loadPanel();
+        openForIntent(getIntent());
+        confirmLan(getIntent());
     }
 
     @Override protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) confirmLan(intent);
+        else openForIntent(intent);
+    }
+
+    private void openForIntent(Intent intent) {
+        panel = "app.deskdeck.panel.USB".equals(intent.getAction())
+            ? PANEL : getPreferences(MODE_PRIVATE).getString("panel", PANEL);
+        loadPanel();
+    }
+
+    private void confirmLan(Intent intent) {
+        Uri target = intent.getData();
+        if (!Intent.ACTION_VIEW.equals(intent.getAction()) || target == null ||
+            !"deskdeck".equals(target.getScheme()) || target.getPort() != 3000 ||
+            !"/".equals(target.getEncodedPath()) || target.getEncodedUserInfo() != null ||
+            target.getEncodedQuery() != null || target.getEncodedFragment() != null) return;
+        String host = target.getHost();
+        if (!isPrivateIpv4(host)) return;
+        String address = "http://" + host + ":3000/";
+        new AlertDialog.Builder(this)
+            .setTitle("Conectar por Wi-Fi")
+            .setMessage("Continue se você acabou de escanear o QR code no editor do Desk Deck.")
+            .setPositiveButton("Conectar", (dialog, which) -> selectPanel(address))
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private static boolean isPrivateIpv4(String host) {
+        if (host == null || !host.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) return false;
+        String[] parts = host.split("\\.");
+        for (String part : parts) {
+            if (Integer.parseInt(part) > 255 || (part.length() > 1 && part.startsWith("0"))) return false;
+        }
+        int second = Integer.parseInt(parts[1]);
+        return "10".equals(parts[0]) || ("192".equals(parts[0]) && second == 168) ||
+            ("172".equals(parts[0]) && second >= 16 && second <= 31);
+    }
+
+    private void selectPanel(String address) {
+        panel = address;
+        getPreferences(MODE_PRIVATE).edit().putString("panel", panel).apply();
         loadPanel();
     }
 
@@ -105,7 +156,7 @@ public final class MainActivity extends Activity {
     private void loadPanel() {
         offline.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
-        web.loadUrl(PANEL);
+        web.loadUrl(panel);
     }
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);

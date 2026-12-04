@@ -4,13 +4,16 @@ param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$Java = $env:JAVA_HOME,
     [Parameter(Mandatory)][string]$Keystore,
-    [string]$KeyAlias = 'deskdeck'
+    [string]$KeyAlias = 'deskdeck',
+    [string]$OutputApk,
+    [string]$ApplicationId
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Sdk -or -not $Java -or -not $env:DESKDECK_ANDROID_KEY_PASSWORD) {
     throw 'Configure ANDROID_HOME, JAVA_HOME e DESKDECK_ANDROID_KEY_PASSWORD.'
 }
 $android = Join-Path (Split-Path -Parent $PSScriptRoot) 'android'
+if (-not $OutputApk) { $OutputApk = Join-Path $android 'DeskDeck.apk' }
 $tools = Join-Path $Sdk 'build-tools\35.0.0'
 $platform = Join-Path $Sdk 'platforms\android-35\android.jar'
 $key = (Resolve-Path -LiteralPath $Keystore).ProviderPath
@@ -41,7 +44,9 @@ $aligned = Join-Path $work 'aligned.apk'
 $signed = Join-Path $work 'signed.apk'
 $javaExe = Join-Path $Java 'bin\java.exe'
 Run-Tool (Join-Path $tools 'aapt2.exe') @('compile','--dir',$res,'-o',$resources)
-Run-Tool (Join-Path $tools 'aapt2.exe') @('link','-I',$platform,'--manifest',(Join-Path $android 'AndroidManifest.xml'),'--version-code',"$versionCode",'--version-name',$versionName,'-o',$unsigned,$resources)
+$linkArgs = @('link','-I',$platform,'--manifest',(Join-Path $android 'AndroidManifest.xml'),'--version-code',"$versionCode",'--version-name',$versionName,'-o',$unsigned,$resources)
+if ($ApplicationId) { $linkArgs += @('--rename-manifest-package',$ApplicationId) }
+Run-Tool (Join-Path $tools 'aapt2.exe') $linkArgs
 Run-Tool (Join-Path $Java 'bin\javac.exe') @('-source','8','-target','8','-encoding','UTF-8','-classpath',$platform,'-d',$classes,(Join-Path $android 'src\app\deskdeck\panel\MainActivity.java'))
 $compiled = @(Get-ChildItem -LiteralPath $classes -Recurse -Filter '*.class' | Select-Object -ExpandProperty FullName)
 Run-Tool $javaExe (@('-cp',(Join-Path $tools 'lib\d8.jar'),'com.android.tools.r8.D8','--min-api','24','--lib',$platform,'--output',$work) + $compiled)
@@ -50,4 +55,4 @@ Run-Tool (Join-Path $tools 'zipalign.exe') @('-f','4',$unsigned,$aligned)
 $signer = Join-Path $tools 'lib\apksigner.jar'
 Run-Tool $javaExe @('-jar',$signer,'sign','--ks',$key,'--ks-key-alias',$KeyAlias,'--ks-pass','env:DESKDECK_ANDROID_KEY_PASSWORD','--v4-signing-enabled','false','--out',$signed,$aligned)
 Run-Tool $javaExe @('-jar',$signer,'verify','--print-certs',$signed)
-Copy-Item -LiteralPath $signed -Destination (Join-Path $android 'DeskDeck.apk') -Force
+Copy-Item -LiteralPath $signed -Destination $OutputApk -Force

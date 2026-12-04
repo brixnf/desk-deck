@@ -6,20 +6,24 @@
   <meta name="theme-color" content="#0b0d10">
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
   <script>
+    if (location.protocol === 'file:') location.replace('http://127.0.0.1:3000/editor');
     try { document.documentElement.dataset.editorTheme = localStorage.getItem('deskdeck.editor-theme') === 'light' ? 'light' : 'dark'; } catch {}
   </script>
-  <link rel="stylesheet" href="/css/editor.css?v=104">
+  <link rel="stylesheet" href="/css/editor.css?v=105">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
   <title>Editor de layout · DeskDeck</title>
 </head>
 <body>
   <header class="top">
-    <div>
-      <a class="editor-brand" href="/"><img src="/brand/icon-192.png" width="40" height="40" alt="">DeskDeck</a>
-      <h1>Editor de layout</h1>
+    <div class="editor-identity">
+      <a class="editor-brand" href="/" aria-label="DeskDeck · Abrir painel"><img src="/brand/icon-192.png" width="44" height="44" alt=""></a>
+      <div>
+        <span class="brand-name">DeskDeck</span>
+        <h1>Editor de layout</h1>
+      </div>
     </div>
     <div class="toolbar">
-      <label>Tema do editor
+      <label class="theme-control">Tema do editor
         <select id="editor-theme"><option value="dark">Escuro</option><option value="light">Claro</option></select>
       </label>
       <details class="toolbar-menu">
@@ -36,8 +40,15 @@
       <button id="save" class="primary" disabled>Salvar alterações</button>
     </div>
   </header>
-  <p id="feedback" role="status">Carregando layout…</p>
-  <p id="usb-diagnostic" class="preview-note">Verificando conexão USB…</p>
+  <div class="editor-status">
+    <p id="usb-diagnostic">Verificando conexão USB…</p>
+    <p id="feedback" role="status">Carregando layout…</p>
+  </div>
+  <details id="lan-pairing" class="panel audio-output-settings" hidden>
+    <summary>Conectar celular por Wi-Fi</summary>
+    <p class="preview-note">Escaneie com a câmera do celular e toque em Abrir no aplicativo. Depois, confira o código de pareamento neste editor.</p>
+    <img width="180" height="180" alt="QR code para conectar ao Desk Deck pela rede local">
+  </details>
   <details id="usb-pairing" class="panel audio-output-settings" hidden>
     <summary>Autorizar celular</summary>
     <div class="pairing-request">
@@ -79,7 +90,7 @@
   </details>
   </dialog>
   <main id="editor" data-mode="preview" hidden>
-    <aside class="panel">
+    <aside class="panel tab-panel">
       <div class="heading"><h2>Abas</h2><button id="add-tab">Nova aba</button></div>
       <button id="add-profile" type="button" aria-haspopup="dialog">Perfis prontos</button>
       <ol id="tabs"></ol>
@@ -93,9 +104,11 @@
         </div>
       </header>
       <section id="edit-panel" aria-label="Editar widgets" hidden>
-        <div class="edit-device">
-          <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
-          <div class="edit-device-nav" aria-hidden="true">•••</div>
+        <div class="device-stage">
+          <div class="edit-device">
+            <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
+            <div class="edit-device-nav" aria-hidden="true">•••</div>
+          </div>
         </div>
         <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
         <div class="fields">
@@ -130,13 +143,15 @@
         </div>
       </section>
       <section id="preview-panel" aria-label="Prévia no celular">
-        <div class="heading">
+        <div class="heading preview-heading">
           <h2>Prévia no celular</h2>
           <label>Orientação<select id="orientation"><option value="landscape">Paisagem</option><option value="portrait">Retrato</option></select></label>
         </div>
-        <div id="preview">
-          <div id="device-screen">
-            <iframe id="device-preview" title="Prévia do painel no celular" src="/?preview=editor"></iframe>
+        <div class="device-stage">
+          <div id="preview">
+            <div id="device-screen">
+              <iframe id="device-preview" title="Prévia do painel no celular" src="/?preview=editor"></iframe>
+            </div>
           </div>
         </div>
         <p class="preview-note">Dados simulados. Alterações aparecem aqui antes de salvar.</p>
@@ -151,6 +166,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=108"></script>
+  <script type="module" src="/js/editor.js?v=109"></script>
 </body>
 </html>

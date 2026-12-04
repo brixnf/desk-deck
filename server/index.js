@@ -8,6 +8,7 @@ import { warmUp } from './lib/keys.js';
 import { runPowerShell } from './lib/powershell.js';
 import { watchUsbTunnel } from './usb-tunnel.js';
 import { createOpenTicket, loadPairing } from './pairing.js';
+import { enableLan } from './local-request.js';
 
 const HOST = '127.0.0.1';
 const PORT = 3000;
@@ -16,6 +17,7 @@ let handler = (_req, res) => {
   res.end('Desk Deck inicializando');
 };
 const server = http.createServer((req, res) => handler(req, res));
+let lanServer;
 
 function enableFileLogging() {
   const file = path.join(dataDir, 'deskdeck.log');
@@ -38,6 +40,9 @@ function enableFileLogging() {
 }
 
 try {
+  const lanArgument = process.argv.indexOf('--lan');
+  const lanAddress = lanArgument === -1 ? undefined : process.argv[lanArgument + 1];
+  if (lanArgument !== -1) enableLan(lanAddress, PORT);
   // A porta fixa impede uma segunda instância antes de iniciar monitores ou gravar dados.
   const listening = once(server, 'listening');
   server.listen({ port: PORT, host: HOST, exclusive: true });
@@ -52,7 +57,14 @@ try {
     import('./ws.js'),
   ]);
   handler = createStaticHandler();
-  attachWebSocket(server);
+  if (lanAddress) {
+    lanServer = http.createServer((req, res) => handler(req, res));
+    const lanListening = once(lanServer, 'listening');
+    lanServer.listen({ port: PORT, host: lanAddress, exclusive: true });
+    await lanListening;
+    console.log(`Painel pela rede local em http://${lanAddress}:${PORT}`);
+  }
+  attachWebSocket(server, lanServer);
   server.once('close', watchUsbTunnel(PORT));
   console.log(`Desk Deck rodando em http://${HOST}:${PORT}`);
 
@@ -71,6 +83,7 @@ try {
     .then(() => console.log(`PowerShell pronto (${Date.now() - t0} ms)`))
     .catch((e) => console.warn('Aviso: não consegui preparar o PowerShell:', e.message));
 } catch (error) {
+  if (lanServer?.listening) lanServer.close();
   if (server.listening) server.close();
   if (error.code === 'EADDRINUSE') {
     console.error(`A porta ${HOST}:${PORT} está em uso. Já pode haver uma instância do Desk Deck rodando.`);

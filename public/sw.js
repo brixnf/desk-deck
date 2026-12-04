@@ -1,6 +1,6 @@
-const CACHE = 'deskdeck-v107';
+const CACHE = 'deskdeck-v109';
 const SHELL = [
-  '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=92', '/css/pairing.css?v=1', '/js/app.js?v=106', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js', '/js/volume-control.js', '/js/media-accent.js', '/js/pairing.js?v=4',
+  '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=92', '/css/pairing.css?v=1', '/js/app.js?v=109', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js', '/js/volume-control.js?v=2', '/js/media-accent.js', '/js/pairing.js?v=5',
   '/js/pwa.js', '/js/spotify.js?v=2', '/js/weather.js?v=2', '/js/history.js', '/js/codex-limits.js', '/spotify-logo.png',
   '/brand/favicon.svg', '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable-512.png',
   '/app-spotify.svg', '/app-discord.svg', '/app-youtube.svg', '/app-twitch.svg', '/app-crunchyroll.svg',

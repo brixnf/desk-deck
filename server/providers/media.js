@@ -1,4 +1,5 @@
 import { createPowerShellSession } from '../lib/powershell.js';
+import { mediaAudioProcess, readMediaAudioLevels } from '../lib/audio-endpoint.js';
 
 const mediaShell = createPowerShellSession();
 const artworkShell = createPowerShellSession();
@@ -142,6 +143,11 @@ let nextArtVersion = Date.now();
 let artwork = new Map();
 let busy = false;
 let last = { status: 'none', sessions: [] };
+
+export function getMediaApp(sessionId) {
+  if (!Number.isSafeInteger(sessionId) || sessionId <= 0) return undefined;
+  return last.sessions.find((session) => session.sessionId === sessionId)?.app;
+}
 let lastWarn = '';
 
 // Mostra cada mensagem de erro só uma vez, para não encher a janela do servidor
@@ -190,9 +196,11 @@ export default {
     busy = true;
     try {
       const { currentId, sessions } = await readInfo();
+      const levels = await readMediaAudioLevels(sessions.map(({ app }) => app)).catch(() => ({}));
       const sampledAt = Date.now();
       const activeArtwork = new Map();
       const data = sessions.map((info) => {
+        info = { ...info, volumeLevel: levels[mediaAudioProcess(info.app)] ?? null };
         if (!info.hasArt) return { ...info, sampledAt };
         const key = JSON.stringify([info.title, info.artist, info.album, info.app]);
         const entry = activeArtwork.get(key) ?? artwork.get(key) ?? { id: ++nextArtVersion, info, retryAt: 0 };

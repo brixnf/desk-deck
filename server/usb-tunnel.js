@@ -70,9 +70,15 @@ export function watchUsbTunnel(port) {
     if (state === 'ready' && config.androidAutoOpen && !openedOnConnection) {
       openedOnConnection = true;
       try {
-        const apk = await adb(['-d', 'shell', 'pm', 'path', 'app.deskdeck.panel'], 3500);
-        if (apk.includes('package:')) {
-          await adb(['-d', 'shell', 'am', 'start', '-n', 'app.deskdeck.panel/.MainActivity'], 5000);
+        for (const app of ['app.deskdeck.panel', 'app.deskdeck.panel.preview']) {
+          const apk = await adb(['-d', 'shell', 'pm', 'path', app], 3500).catch((error) => {
+            if (error.code === 1 && !error.stderr?.trim()) return '';
+            throw error;
+          });
+          if (!apk.includes('package:')) continue;
+          await adb(['-d', 'shell', 'am', 'start', '-a', 'app.deskdeck.panel.USB',
+            '-n', app + '/app.deskdeck.panel.MainActivity'], 5000);
+          break;
         }
       } catch {
         console.warn('[USB] Não foi possível abrir o aplicativo no Android.');

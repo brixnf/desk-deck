@@ -9,6 +9,10 @@ import { ensurePaired, watchUsbPairing } from './pairing.js?v=4';
 await ensurePaired();
 loadWeatherLocation();
 watchUsbPairing();
+const lanPairing = document.getElementById('lan-pairing');
+const lanQr = lanPairing.querySelector('img');
+lanQr.addEventListener('load', () => { lanPairing.hidden = false; }, { once: true });
+lanQr.src = '/api/pairing/lan-qr';
 
 const get = (id) => document.getElementById(id);
 void mountSpotifySettings();

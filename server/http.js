@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import QRCode from 'qrcode';
 import { apiRoutes } from './api.js';
-import { hasLocalHost, hasLocalOrigin } from './local-request.js';
+import { hasPanelHost, hasPanelOrigin, isLanRequest, lanPanelAddress } from './local-request.js';
 import { isPaired, pairingRoute, pairingShortcutRoute, pairingUsbRoute } from './pairing.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+const lanPanelCommands = new Set(['/api/spotify/play', '/api/spotify/open']);
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -18,7 +20,7 @@ const MIME = {
 
 export function createStaticHandler() {
   return async (req, res) => {
-    if (!hasLocalHost(req) || (!['GET', 'HEAD'].includes(req.method) && !hasLocalOrigin(req))) {
+    if (!hasPanelHost(req) || (!['GET', 'HEAD'].includes(req.method) && !hasPanelOrigin(req))) {
       res.writeHead(403);
       return res.end();
     }
@@ -37,9 +39,41 @@ export function createStaticHandler() {
       return res.end('{"ready":true}');
     }
     if (urlPath === '/api/pairing') return pairingRoute(req, res);
+    if (urlPath === '/api/pairing/lan-qr') {
+      const address = lanPanelAddress();
+      if (req.method !== 'GET' || isLanRequest(req) || !isPaired(req) || !address) {
+        res.writeHead(404, { 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      try {
+        const svg = await QRCode.toString(address + '/conectar', { type: 'svg' });
+        res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' });
+        return res.end(svg);
+      } catch {
+        res.writeHead(500);
+        return res.end();
+      }
+    }
+    if (urlPath === '/conectar' && req.method === 'GET' && isLanRequest(req)) {
+      const host = req.headers.host;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Conectar ao Desk Deck</title>
+        <style>body{color-scheme:dark;background:#0b0d10;color:#edf2f7;font:1rem system-ui;max-width:25rem;margin:12vh auto;padding:1rem}
+        a{display:block;margin:1rem 0;padding:.8rem;border-radius:.5rem;background:#15191f;color:#82d7f7}</style>
+        <h1>Conectar ao Desk Deck</h1>
+        <a href="intent://${host}/#Intent;scheme=deskdeck;end">Abrir no aplicativo</a>
+        <a href="/">Continuar no navegador</a></html>`);
+    }
     if (urlPath === '/api/pairing/open') return pairingShortcutRoute(req, res);
     const pairingAction = /^\/api\/pairing\/usb\/(request|status|approve|redeem|deny|cancel)$/.exec(urlPath)?.[1];
     if (pairingAction) return pairingUsbRoute(req, res, pairingAction);
+    if (isLanRequest(req) && (['/editor', '/editor.html', '/api/spotify/callback'].includes(urlPath) ||
+        (!['GET', 'HEAD'].includes(req.method) && !lanPanelCommands.has(urlPath)))) {
+      res.writeHead(403);
+      return res.end();
+    }
     if (Object.hasOwn(apiRoutes, urlPath)) {
       if (!isPaired(req)) { res.writeHead(401, { 'Cache-Control': 'no-store' }); return res.end(); }
       try { return await apiRoutes[urlPath](req, res); }

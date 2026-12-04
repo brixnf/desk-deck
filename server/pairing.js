@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 
 import { lstatSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { dataDir } from './data.js';
-import { hasLocalOrigin } from './local-request.js';
+import { hasLocalOrigin, hasPanelOrigin } from './local-request.js';
 
 let code;
 let invitation;
@@ -73,8 +73,8 @@ function json(res, status, value) {
 
 export function pairingUsbRoute(req, res, action) {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method !== 'POST' || !hasLocalOrigin(req) || !code) return json(res, 403, {});
   const desktop = ['status', 'approve', 'deny'].includes(action);
+  if (req.method !== 'POST' || !(desktop ? hasLocalOrigin(req) : hasPanelOrigin(req)) || !code) return json(res, 403, {});
   if (desktop && !isPaired(req)) return json(res, 401, {});
   if (invitation && Date.now() >= invitation.expires) invitation = undefined;
   const proof = req.headers['x-deskdeck-invitation'];

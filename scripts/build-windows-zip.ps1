@@ -3,13 +3,16 @@
 param(
     [ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+$')]
     [string]$NodeVersion = '24.22.3',
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [string]$ApkPath
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $project = Split-Path -Parent $PSScriptRoot
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $project 'dist' }
+if ($ApkPath) { $ApkPath = (Resolve-Path -LiteralPath $ApkPath).ProviderPath }
+else { $ApkPath = Join-Path $project 'android\DeskDeck.apk' }
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $nodeTag = 'v' + $NodeVersion.TrimStart('v')
 $nodeFolder = "node-$nodeTag-win-x64"
@@ -71,7 +74,7 @@ try {
         Pop-Location
     }
 
-    $apk = Join-Path $project 'android\DeskDeck.apk'
+    $apk = $ApkPath
     if (Test-Path -LiteralPath $apk -PathType Leaf) {
         $apkDir = Join-Path $stage 'android'
         New-Item -ItemType Directory -Path $apkDir | Out-Null

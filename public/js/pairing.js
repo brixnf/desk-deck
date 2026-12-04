@@ -7,6 +7,7 @@ const pairingUsb = (action, proof) => fetch('/api/pairing/usb/' + action, {
 
 export async function ensurePaired({ offerUsb = false } = {}) {
   const address = new URL(location.href);
+  const overLan = !['127.0.0.1', 'localhost'].includes(address.hostname);
   const openTicket = new URLSearchParams(address.hash.slice(1)).get('deskdeck-open');
   if (openTicket !== null) {
     address.hash = '';
@@ -46,7 +47,7 @@ export async function ensurePaired({ offerUsb = false } = {}) {
   heading.id = 'pairing-title';
   heading.textContent = offerUsb ? 'Vincular ao Desk Deck' : 'Autorizar este navegador';
   const instructions = document.createElement('p');
-  instructions.textContent = offerUsb
+  instructions.textContent = overLan ? 'Abra o editor do Desk Deck no PC para autorizar este celular.' : offerUsb
     ? 'Conecte o celular ao PC por USB e abra o editor do DeskDeck.'
     : 'Digite o código de recuperação que está salvo no PC.';
   label.append(input);
@@ -65,8 +66,10 @@ export async function ensurePaired({ offerUsb = false } = {}) {
     link.className = 'pairing-primary';
     link.textContent = 'Vincular a este PC';
     dialog.append(link);
-    manual.append(form);
-    dialog.append(manual);
+    if (!overLan) {
+      manual.append(form);
+      dialog.append(manual);
+    }
   } else {
     submit.className = 'pairing-primary';
     dialog.append(form);
@@ -91,7 +94,8 @@ export async function ensurePaired({ offerUsb = false } = {}) {
         if (!response.ok) {
           feedback.textContent = response.status === 409
             ? 'Já existe um pedido no editor. Recuse-o ou espere expirar para tentar de novo.'
-            : 'Não foi possível iniciar o vínculo pelo USB. Tente novamente ou use o código manual.';
+            : overLan ? 'Não foi possível iniciar o vínculo pela rede. Tente novamente.'
+              : 'Não foi possível iniciar o vínculo pelo USB. Tente novamente ou use o código manual.';
           return;
         }
         const { confirmation } = await response.json();
@@ -113,7 +117,8 @@ export async function ensurePaired({ offerUsb = false } = {}) {
         }
         feedback.textContent = 'O pedido foi recusado ou expirou. Tente novamente.';
       } catch {
-        feedback.textContent = 'Confira o cabo USB e se o Desk Deck está aberto no PC.';
+        feedback.textContent = overLan ? 'Confira a conexão com o PC e tente novamente.'
+          : 'Confira o cabo USB e se o Desk Deck está aberto no PC.';
       } finally {
         if (!completed) void pairingUsb('cancel', proof).catch(() => {});
         if (!completed) {

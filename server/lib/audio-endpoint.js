@@ -5,6 +5,7 @@ if (-not ('DeskDeck.AudioEndpoint' -as [type])) {
   Add-Type -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace DeskDeck {
@@ -95,6 +96,41 @@ namespace DeskDeck {
         void GetChannelVolumeLevelScalar();
         void SetMute([MarshalAs(UnmanagedType.Bool)] bool muted, IntPtr eventContext);
         void GetMute([MarshalAs(UnmanagedType.Bool)] out bool muted);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2 {
+        void GetAudioSessionControl();
+        void GetSimpleAudioVolume();
+        void GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator {
+        void GetCount(out int count);
+        void GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object control);
+    }
+
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2 {
+        void GetState(out int state);
+        void GetDisplayName();
+        void SetDisplayName();
+        void GetIconPath();
+        void SetIconPath();
+        void GetGroupingParam();
+        void SetGroupingParam();
+        void RegisterAudioSessionNotification();
+        void UnregisterAudioSessionNotification();
+        void GetSessionIdentifier();
+        void GetSessionInstanceIdentifier();
+        void GetProcessId(out uint processId);
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume {
+        void SetMasterVolume(float level, ref Guid eventContext);
+        void GetMasterVolume(out float level);
     }
 
     public static class AudioEndpoint {
@@ -208,16 +244,91 @@ namespace DeskDeck {
             return (int)Math.Round(level * 100, MidpointRounding.AwayFromZero);
         }
 
-        public static int Adjust(int points) {
-            return WithEndpoint(Render, Multimedia, volume => {
-                if (points != 0) {
-                    float level;
-                    volume.GetMasterVolumeLevelScalar(out level);
-                    float adjusted = Math.Max(0f, Math.Min(1f, level + points / 100f));
-                    volume.SetMasterVolumeLevelScalar(adjusted, IntPtr.Zero);
+        private static void VisitAppVolumes(string[] names, Action<string, ISimpleAudioVolume> visit) {
+            var requested = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            var enumerator = (IDeviceEnumerator)new DeviceEnumerator();
+            IAudioDeviceCollection devices = null;
+            try {
+                enumerator.EnumAudioEndpoints(Render, 1, out devices);
+                uint count;
+                devices.GetCount(out count);
+                for (uint i = 0; i < count; i++) VisitDeviceVolumes(devices, i, requested, visit);
+            } finally {
+                if (devices != null) Marshal.ReleaseComObject(devices);
+                Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        private static void VisitDeviceVolumes(IAudioDeviceCollection devices, uint index,
+            HashSet<string> requested, Action<string, ISimpleAudioVolume> visit) {
+            IAudioDevice device = null;
+            object manager = null;
+            IAudioSessionEnumerator sessions = null;
+            try {
+                devices.Item(index, out device);
+                var id = typeof(IAudioSessionManager2).GUID;
+                device.Activate(ref id, 1, IntPtr.Zero, out manager);
+                ((IAudioSessionManager2)manager).GetSessionEnumerator(out sessions);
+                int count;
+                sessions.GetCount(out count);
+                for (int j = 0; j < count; j++) {
+                    object control = null;
+                    try {
+                        sessions.GetSession(j, out control);
+                        var info = (IAudioSessionControl2)control;
+                        int state;
+                        uint pid;
+                        info.GetState(out state);
+                        if (state == 2) continue;
+                        info.GetProcessId(out pid);
+                        if (pid == 0) continue;
+                        using (var process = Process.GetProcessById((int)pid)) {
+                            string name = process.ProcessName;
+                            if (requested.Contains(name)) visit(name.ToLowerInvariant(), (ISimpleAudioVolume)control);
+                        }
+                    } catch (COMException) {
+                        // A sessão pode encerrar durante a leitura.
+                    } catch (ArgumentException) {
+                    } catch (InvalidOperationException) {
+                    } catch (System.ComponentModel.Win32Exception) {
+                    } finally {
+                        if (control != null) Marshal.ReleaseComObject(control);
+                    }
                 }
-                return ReadLevel(volume);
+            } catch (COMException) {
+                // A saída pode ser desconectada enquanto o mixer é enumerado.
+            } finally {
+                if (sessions != null) Marshal.ReleaseComObject(sessions);
+                if (manager != null) Marshal.ReleaseComObject(manager);
+                if (device != null) Marshal.ReleaseComObject(device);
+            }
+        }
+
+        public static Dictionary<string, int> AppLevels(string[] names) {
+            var levels = new Dictionary<string, int>();
+            VisitAppVolumes(names, (name, volume) => {
+                float scalar;
+                volume.GetMasterVolume(out scalar);
+                int level = (int)Math.Round(scalar * 100, MidpointRounding.AwayFromZero);
+                int previous;
+                levels[name] = levels.TryGetValue(name, out previous) ? Math.Max(previous, level) : level;
             });
+            return levels;
+        }
+
+        public static int SetAppLevel(string name, int target, bool relative) {
+            if (relative) {
+                int current;
+                if (!AppLevels(new string[] { name }).TryGetValue(name, out current)) return -1;
+                target = Math.Max(0, Math.Min(100, current + target));
+            }
+            bool applied = false;
+            VisitAppVolumes(new string[] { name }, (app, volume) => {
+                var context = Guid.Empty;
+                volume.SetMasterVolume(target / 100f, ref context);
+                applied = true;
+            });
+            return applied ? target : -1;
         }
 
         public static int SetLevel(int level) {
@@ -266,11 +377,34 @@ namespace DeskDeck {
 }
 `;
 
-export function adjustEndpointVolume(points) {
-  if (!Number.isInteger(points) || Math.abs(points) > 100) {
-    throw new Error('Ajuste de volume inválido');
+const mediaProcesses = ['spotify', 'chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'vlc'];
+
+export function mediaAudioProcess(app) {
+  const id = String(app ?? '').toLowerCase().split(/[\\/]/).at(-1);
+  if (id.startsWith('spotifyab.spotifymusic_')) return 'spotify';
+  return mediaProcesses.find((name) => id === name || id === name + '.exe' ||
+    id.startsWith(name + '._crx_') || (name === 'firefox' && id.startsWith('firefox-')));
+}
+
+export async function readMediaAudioLevels(apps) {
+  const names = [...new Set(apps.map(mediaAudioProcess).filter(Boolean))];
+  if (!names.length) return {};
+  const args = names.map((name) => "'" + name + "'").join(',');
+  const result = await runPowerShell(`${DEFINE}\nConvertTo-Json -Compress -InputObject ([DeskDeck.AudioEndpoint]::AppLevels(@(${args})))`);
+  return JSON.parse(result);
+}
+
+export async function setMediaAudioLevel(app, level, relative = false) {
+  const name = mediaAudioProcess(app);
+  if (!name) throw new Error('Volume indisponível para esta fonte.');
+  if (!Number.isInteger(level) || level < (relative ? -100 : 0) || level > 100) {
+    throw new Error('Use um volume entre 0 e 100%.');
   }
-  return runPowerShell(`${DEFINE}\n[DeskDeck.AudioEndpoint]::Adjust(${points})`);
+  const result = await runPowerShell(`${DEFINE}\n[DeskDeck.AudioEndpoint]::SetAppLevel('${name}', ${level}, ${relative ? '$true' : '$false'})`);
+  if (!/^\d{1,3}$/.test(result) || Number(result) > 100) {
+    throw new Error('Inicie a reprodução na fonte de mídia para ajustar o volume.');
+  }
+  return Number(result);
 }
 
 export async function setEndpointVolume(level) {

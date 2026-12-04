@@ -1,4 +1,3 @@
-const ACTION = 'media-volume-set';
 const SWEEP = 270;
 const STEP = 5;
 
@@ -13,8 +12,10 @@ function pointerAngle(event, dial) {
   return Math.hypot(x, y) < width * .14 ? null : Math.atan2(x, -y) * 180 / Math.PI;
 }
 
-export function mountVolumeControl(card, { bus, source, preview, requestVolume, rotary }) {
-  const slider = '<input class="volume-range" type="range" min="0" max="100" value="0" aria-label="Volume do Windows" disabled>';
+export function mountVolumeControl(card, { bus, source, action, preview, requestVolume, rotary }) {
+  const media = source === 'media';
+  const title = media ? 'Volume da mídia' : 'Volume do Windows';
+  const slider = `<input class="volume-range" type="range" min="0" max="100" value="0" aria-label="${title}" disabled>`;
   const controls = rotary
     ? `${slider}<div class="volume-dial" aria-hidden="true"><div class="volume-dial-face"></div></div>`
     : `<div class="volume-stepper">
@@ -24,7 +25,7 @@ export function mountVolumeControl(card, { bus, source, preview, requestVolume, 
       </div>`;
   card.innerHTML = `
     <div class="volume-heading">
-      <h2 role="status">Volume</h2><strong aria-hidden="true">—</strong>
+      <h2 role="status">${title}</h2><strong aria-hidden="true">—</strong>
     </div>
     ${controls}`;
   const heading = card.querySelector('h2');
@@ -33,6 +34,7 @@ export function mountVolumeControl(card, { bus, source, preview, requestVolume, 
   const dial = card.querySelector('.volume-dial');
   const buttons = card.querySelectorAll('[data-volume-step]');
   let confirmed = null;
+  let sessionId;
   let pending;
   let queued;
   let drag;
@@ -57,13 +59,17 @@ export function mountVolumeControl(card, { bus, source, preview, requestVolume, 
     if (detail.source !== source) return;
     const { payload } = detail;
     const wasAvailable = confirmed !== null;
-    const level = payload.level;
+    const level = media ? payload.volumeLevel : payload.level;
+    if (media && sessionId !== payload.sessionId) {
+      sessionId = payload.sessionId;
+      pending = queued = drag = undefined;
+    }
     confirmed = isLevel(level) ? level : null;
     if (confirmed === null) {
       drag = undefined;
-      heading.textContent = Object.hasOwn(payload, 'level') ? 'Volume indisponível' : 'Reinicie o servidor';
+      heading.textContent = media ? 'Volume da mídia indisponível' : 'Volume indisponível';
     } else if (!wasAvailable) {
-      heading.textContent = 'Volume';
+      heading.textContent = title;
     }
     draw();
   });
@@ -74,22 +80,22 @@ export function mountVolumeControl(card, { bus, source, preview, requestVolume, 
     if (pending) {
       queued = pending.level === level ? undefined : level;
     } else if (level !== confirmed) {
-      const id = requestVolume(level);
+      const id = requestVolume(level, sessionId);
       if (id === undefined) heading.textContent = 'PC desconectado';
       else {
         pending = { id, level };
-        heading.textContent = 'Volume';
+        heading.textContent = title;
       }
     }
     draw();
   }
 
   bus.addEventListener('action_result', ({ detail }) => {
-    if (detail.id !== ACTION || !pending || detail.requestId !== pending.id) return;
+    if (detail.id !== action || !pending || detail.requestId !== pending.id) return;
     pending = undefined;
     if (detail.ok && isLevel(detail.message)) {
       confirmed = detail.message;
-      heading.textContent = 'Volume';
+      heading.textContent = title;
     } else {
       heading.textContent = 'Falha ao ajustar';
     }
@@ -99,12 +105,13 @@ export function mountVolumeControl(card, { bus, source, preview, requestVolume, 
     else draw();
   });
   bus.addEventListener('status', ({ detail }) => {
-    if (detail === 'online') heading.textContent = 'Volume';
+    if (detail === 'online') heading.textContent = title;
     if (detail !== 'offline') return;
     const changing = Boolean(pending || drag);
     confirmed = null;
+    sessionId = undefined;
     pending = queued = drag = undefined;
-    heading.textContent = changing ? 'PC desconectado' : 'Volume';
+    heading.textContent = changing ? 'PC desconectado' : title;
     draw();
   });
 

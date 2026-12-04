@@ -1,5 +1,6 @@
 import { runPowerShell } from '../lib/powershell.js';
-import { adjustEndpointVolume } from '../lib/audio-endpoint.js';
+import { setMediaAudioLevel } from '../lib/audio-endpoint.js';
+import { getMediaApp } from '../providers/media.js';
 
 // Códigos das teclas de mídia do Windows (cada toque muda o volume em 2%)
 const KEYS = { up: 175, down: 174, mute: 173 };
@@ -16,8 +17,12 @@ export default async function volume({ key, steps = 5 } = {}) {
   return key === 'up' ? `Volume +${n * 2}%` : `Volume -${n * 2}%`;
 }
 
-export async function adjustMediaVolume({ key } = {}) {
+export async function adjustMediaVolume({ key, sessionId } = {}) {
   if (key !== 'up' && key !== 'down') throw new Error('Ajuste de volume inválido');
-  const level = await adjustEndpointVolume(key === 'up' ? 5 : -5);
-  return `Windows: ${level}%`;
+  const level = await setMediaAudioLevel(getMediaApp(sessionId), key === 'up' ? 5 : -5, true);
+  return `Mídia: ${level}%`;
+}
+
+export function setMediaVolume({ level, sessionId } = {}) {
+  return setMediaAudioLevel(getMediaApp(sessionId), level);
 }

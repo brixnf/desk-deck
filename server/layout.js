@@ -153,8 +153,8 @@ export async function layoutRoute(req, res) {
   };
   const host = req.headers.host;
   const layoutReply = (snapshot) => reply(200, { ...snapshot, spotifyPlaylistsEnabled });
-  if (host !== 'localhost:3000' && host !== '127.0.0.1:3000') return reply(403, { message: 'Use o endereço local do DeskDeck.' });
   if (req.method === 'GET') return layoutReply(await layoutStore.read());
+  if (host !== 'localhost:3000' && host !== '127.0.0.1:3000') return reply(403, { message: 'Use o endereço local do DeskDeck.' });
   if (req.method !== 'POST') return reply(405, { message: 'Método inválido.' });
   if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json') {
     return reply(403, { message: 'Abra o editor pelo DeskDeck para salvar.' });
