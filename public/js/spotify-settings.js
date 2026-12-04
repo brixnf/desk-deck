@@ -16,9 +16,12 @@ export async function mountSpotifySettings() {
   const connectedBadge = document.getElementById('spotify-connected-badge');
   const connect = document.getElementById('spotify-connect');
   const disconnect = document.getElementById('spotify-disconnect');
-  const setup = document.getElementById('spotify-setup');
+  const setupSteps = document.getElementById('spotify-setup-steps');
   const configure = document.getElementById('spotify-configure');
   const clientId = document.getElementById('spotify-client-id');
+  const clientError = document.getElementById('spotify-client-error');
+  const redirectUri = document.getElementById('spotify-redirect-uri');
+  const copyStatus = document.getElementById('spotify-copy-status');
   const url = new URL(location.href);
   const result = url.searchParams.get('spotify');
   if (result) {
@@ -31,13 +34,14 @@ export async function mountSpotifySettings() {
   async function refresh(notice) {
     const data = await request('status');
     connect.hidden = data.enabled !== true;
-    configure.hidden = data.enabled !== false;
-    setup.hidden = data.enabled !== false;
+    setupSteps.hidden = data.enabled !== false;
     connect.textContent = data.connected ? 'Reconectar Spotify' : 'Conectar Spotify';
     disconnect.hidden = data.connected !== true;
-    connectedBadge.hidden = data.connected !== true;
+    connectedBadge.hidden = typeof data.enabled !== 'boolean';
+    connectedBadge.dataset.state = data.connected ? 'connected' : 'disconnected';
+    connectedBadge.textContent = !data.enabled ? 'A configurar' : data.connected ? 'Conectado' : 'Desconectado';
     status.textContent = notice ?? data.message ?? (data.enabled === false
-      ? 'Cole o Client ID do aplicativo que você já cadastrou. Na primeira configuração, cadastre http://127.0.0.1:3000/api/spotify/callback como URI de redirecionamento no Spotify.'
+      ? 'Cole o Client ID do seu app no Spotify.'
       : data.connected ? 'Conta conectada.' : 'Conta desconectada.');
   }
 
@@ -54,15 +58,37 @@ export async function mountSpotifySettings() {
     else status.textContent = data.message ?? 'A integração está desativada.';
   }));
 
+  document.getElementById('spotify-copy-uri').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(redirectUri.value);
+      copyStatus.textContent = 'Copiado.';
+    } catch {
+      redirectUri.select();
+      copyStatus.textContent = 'Pressione Ctrl+C para copiar a URI selecionada.';
+    }
+  });
+
+  clientId.addEventListener('input', () => {
+    clientId.removeAttribute('aria-invalid');
+    clientError.textContent = '';
+  });
   configure.addEventListener('submit', (event) => {
     event.preventDefault();
+    const value = clientId.value.trim();
+    if (!/^[a-fA-F0-9]{32}$/.test(value)) {
+      clientId.setAttribute('aria-invalid', 'true');
+      clientError.textContent = 'Cole um Client ID com 32 caracteres, usando apenas números e letras de A a F.';
+      clientId.focus();
+      return;
+    }
     void run(event.submitter, async () => {
-      const data = await request('configure', 'POST', { 'X-DeskDeck-Spotify-Client-Id': clientId.value.trim() });
+      const data = await request('configure', 'POST', { 'X-DeskDeck-Spotify-Client-Id': value });
       if (!data.enabled) {
-        status.textContent = data.message ?? 'Não foi possível salvar o Client ID.';
+        clientError.textContent = data.message ?? 'Não foi possível salvar o Client ID.';
         return;
       }
       clientId.value = '';
+      clientError.textContent = '';
       await refresh('Client ID salvo. Clique em Conectar Spotify.');
     });
   });

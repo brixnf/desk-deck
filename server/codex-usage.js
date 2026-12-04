@@ -116,7 +116,6 @@ export async function codexLimitsRoute(req, res) {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
   };
-  if (!['localhost:3000', '127.0.0.1:3000'].includes(req.headers.host)) return reply(403, {});
   if (req.method !== 'GET') return reply(405, {});
   const limits = await readLimits();
   return reply(200, { primary: null, secondary: null, ...limits });

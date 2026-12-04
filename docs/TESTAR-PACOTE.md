@@ -73,7 +73,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes -NoAuto
 
 Procure **Abrir Desk Deck** e **Parar Desk Deck** no menu Iniciar. Para atualizar ou reparar, execute novamente o instalador. Com `-Yes`, o início automático é ativado, a menos que você use `-NoAutostart`. O `setup.ps1` da pasta do projeto também aceita `-Repository usuario/desk-deck`. A versão publicada recebe o repositório do próprio workflow.
 
-Use `-Uninstall` para remover o app e os atalhos mantendo os dados. `-Purge` inclui a remoção dos dados do Desk Deck. Se a instalação usava uma pasta personalizada, informe o mesmo `DESKDECK_DATA` antes de usar `-Purge`. Os arquivos do ADB ficam disponíveis para uma futura instalação.
+O ZIP também inclui `desinstalar.bat`. A primeira opção equivale a `-Uninstall` e preserva os dados. A segunda exige confirmação e equivale a `-Purge`, removendo também os dados do Desk Deck e o ADB instalado pelo próprio aplicativo. Se a instalação usava uma pasta personalizada, informe o mesmo `DESKDECK_DATA` antes de desinstalar. Para uma cópia portátil extraída manualmente, encerre o servidor e apague a pasta em que extraiu o ZIP.
 
 O instalador já passou por testes no PowerShell 5.1 com releases simuladas, o ADB baixado do Google e pastas temporárias. Foram verificados a criação dos atalhos, o início e a parada do servidor, a recusa de um SHA-256 incorreto, o reparo, a atualização e a diferença entre `-Uninstall` e `-Purge`.
 
@@ -155,6 +155,13 @@ O usuário repetiu o teste com o pacote local atualizado. O APK abriu com o cabo
 - [ ] Testar a desconexão real. O tratamento de cópias legadas fora da pasta de dados ativa continua pendente.
 
 - [ ] **Publicação de Dividir telas.** O recurso e os refinamentos da interface estão aplicados na instalação local da `v0.1.2`. Depois dos testes, revisar as mudanças, fazer o commit e o push para o GitHub. Para distribuir pelo instalador, gerar uma nova release.
+- [x] **ZIP local do novo editor.** O checksum conferiu. O executável abriu a partir do ZIP extraído, o servidor entregou as três seções e continuou respondendo depois que o processo do editor foi encerrado. O teste usou uma pasta de dados temporária e a instalação anterior foi reiniciada ao final.
+- [x] **Remoção de aba no novo editor.** O usuário testou remover a aba de playlists e confirmou que funcionou corretamente.
+- [x] **Rascunho preservado ao trocar de seção.** O usuário confirmou o teste entre **Painel**, **Conexão** e **Configurações**.
+- [x] **Pareamento pela tela Conexão.** O usuário ativou o Wi-Fi pelo novo botão e confirmou a conexão do celular.
+- [x] **Reconexão Wi-Fi após reiniciar.** O servidor voltou com o Wi-Fi habilitado pela preferência salva. O usuário retirou o cabo USB e confirmou que conseguiu aumentar e diminuir o volume pelo celular.
+- [ ] **Teste de uso do novo editor.** Confirmar que o atalho do menu Iniciar abre o executável e usar um atalho do celular depois de fechar o executável.
+- [ ] **Publicação da nova interface.** Depois de validar o pacote do executável, revisar as mudanças locais, fazer commit e push e incluir o pacote numa nova pré-release.
 
 - [x] **Migração do layout real.** Uma cópia do layout do projeto foi migrada byte por byte em uma pasta temporária. Com o Node do ZIP, o layout foi carregado, salvo e relido em um segundo processo. O arquivo original foi preservado.
 - [x] **Túnel USB e reconexão num Android 13.** O ADB listou o encaminhamento da porta 3000. Pelo túnel, o aparelho recebeu o HTML do painel com HTTP 200 e dados dos widgets por WebSocket. O usuário confirmou que a conexão voltou depois de retirar e recolocar o cabo.

@@ -6,7 +6,7 @@ import { hasPanelOrigin } from './local-request.js';
 import { isPaired } from './pairing.js';
 import { onWeatherLocationChange } from './weather-location.js';
 
-export function attachWebSocket(server, lanServer) {
+export function attachWebSocket(server) {
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 8192,
@@ -16,7 +16,6 @@ export function attachWebSocket(server, lanServer) {
     wss.handleUpgrade(req, socket, head, (client) => wss.emit('connection', client, req));
   };
   server.on('upgrade', upgrade);
-  lanServer?.on('upgrade', upgrade);
   server.once('close', () => wss.close());
 
   const broadcast = (msg) => {
@@ -69,11 +68,6 @@ export function attachWebSocket(server, lanServer) {
           req.headers.origin !== 'http://' + req.headers.host) {
         return respond(false, 'Abra o painel do Desk Deck para organizar janelas.');
       }
-      if (msg.id === 'custom-shortcut' &&
-          (!['localhost:3000', '127.0.0.1:3000'].includes(req.headers.host) ||
-           req.headers.origin !== 'http://' + req.headers.host)) {
-        return respond(false, 'Abra o DeskDeck pelo endereço local.');
-      }
       try {
         const message = await action(msg.params);
         respond(true, message);
@@ -83,4 +77,5 @@ export function attachWebSocket(server, lanServer) {
     });
     socket.on('close', () => console.log('Cliente desconectado'));
   });
+  return (listener) => listener.on('upgrade', upgrade);
 }

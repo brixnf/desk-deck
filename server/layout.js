@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dataDir } from './data.js';
-import { APP_MONITORS, CATALOG, DEFAULT_LAYOUT, GRID_COLUMNS, GRID_ROWS, supportsAppMonitor, upgradeDefaultMediaPage } from '../public/js/layout.js';
+import { APP_MONITORS, CATALOG, DEFAULT_LAYOUT, GRID_COLUMNS, GRID_ROWS, normalizeButtonAppearance, normalizeButtonBorder, normalizeButtonTheme, supportsAppMonitor, upgradeDefaultMediaPage } from '../public/js/layout.js';
 import { spotifyPlaylistsEnabled } from './spotify.js';
 import { APPS } from './apps.js';
 import { keyCodes } from './lib/keys.js';
@@ -48,7 +48,7 @@ function migrateSavedLayout(pages) {
     const widgets = page.widgets.map((widget) => widget?.key === testWidget ? { ...widget, key: micWidget } : widget);
     const previousDefault = page.id === 'acoes' && page.cols === null && page.gridRows === undefined &&
       priorShortcutDefaults.some((previous) => widgets.length === previous.length && widgets.every((widget, index) =>
-        widget?.key === previous[index].key && widget.span === null && !widget.position && !widget.rows));
+        widget?.key === previous[index].key && widget.span === null && !widget.position && !widget.rows && !widget.appearance));
     return upgradeDefaultMediaPage({ ...page, widgets: previousDefault ? defaultShortcuts : widgets });
   });
 }
@@ -69,7 +69,7 @@ export function validateLayout(pages) {
     return {
       id, title: title.trim(), cols,
       ...(gridRows === undefined ? {} : { gridRows }),
-      widgets: widgets.map(({ key, span, position, rows, custom, monitor } = {}) => {
+      widgets: widgets.map(({ key, span, position, rows, custom, monitor, appearance, logoOnly } = {}) => {
         if (typeof key !== 'string' || !CATALOG.has(key)) throw new Error('Widget fora do catálogo.');
         if (span !== null && (!Number.isInteger(span) || span < 0 || span > GRID_COLUMNS)) throw new Error('Largura inválida.');
         if (rows !== undefined && (!Number.isInteger(rows) || rows < 1 || rows > GRID_ROWS)) {
@@ -77,7 +77,10 @@ export function validateLayout(pages) {
         }
         const widget = rows > 1 ? { key, span, rows } : { key, span };
         if (typeof monitor === 'string' && Object.hasOwn(APP_MONITORS, monitor) && supportsAppMonitor(CATALOG.get(key).widget)) widget.monitor = monitor;
+        if (logoOnly === true && CATALOG.get(key).widget.logo) widget.logoOnly = true;
         if (custom !== undefined && CATALOG.get(key).widget.action === 'custom-shortcut') widget.custom = validateCustom(custom);
+        const style = normalizeButtonAppearance(CATALOG.get(key).widget, appearance);
+        if (style) widget.appearance = style;
         if (position === undefined) return widget;
         const { row, column } = position ?? {};
         if (!Number.isInteger(row) || row < 1 || row + (rows ?? 1) - 1 > GRID_ROWS ||
@@ -90,7 +93,10 @@ export function validateLayout(pages) {
 
 export function createLayoutStore(file) {
   const listeners = new Set();
-  const initial = { current: DEFAULT_LAYOUT, previous: null };
+  const initial = {
+    current: DEFAULT_LAYOUT, previous: null,
+    buttonBorder: 'default', previousButtonBorder: 'default', buttonTheme: 'default', previousButtonTheme: 'default',
+  };
   let queue = Promise.resolve();
   let state;
   const get = () => state ??= readFile(file, 'utf8').then((content) => {
@@ -98,15 +104,23 @@ export function createLayoutStore(file) {
     return {
       current: validateLayout(migrateSavedLayout(stored.current)),
       previous: stored.previous ? validateLayout(migrateSavedLayout(stored.previous)) : null,
+      buttonBorder: normalizeButtonBorder(stored.buttonBorder),
+      previousButtonBorder: normalizeButtonBorder(stored.previousButtonBorder),
+      buttonTheme: normalizeButtonTheme(stored.buttonTheme),
+      previousButtonTheme: normalizeButtonTheme(stored.previousButtonTheme),
     };
   }).catch((error) => {
     if (error.code !== 'ENOENT') console.warn('[layout]', error.message);
     return initial;
   });
-  const snapshot = ({ current, previous }) => ({
+  const snapshot = ({ current, previous, buttonBorder, buttonTheme }) => ({
     pages: current,
+    buttonBorder,
+    buttonTheme,
     canUndo: previous !== null,
-    revision: createHash('sha256').update(JSON.stringify(current)).digest('hex'),
+    revision: createHash('sha256').update(JSON.stringify(buttonTheme !== 'default'
+      ? { pages: current, buttonBorder, buttonTheme }
+      : buttonBorder !== 'default' ? { pages: current, buttonBorder } : current)).digest('hex'),
   });
   return {
     async read() { return snapshot(await get()); },
@@ -118,11 +132,25 @@ export function createLayoutStore(file) {
           throw Object.assign(new Error('O painel mudou em outra janela. Recarregue o editor antes de salvar.'), { status: 409 });
         }
         let current;
-        if (input.operation === 'undo') current = before.previous ?? before.current;
-        else if (input.operation === 'default') current = DEFAULT_LAYOUT;
-        else if (input.operation === 'save') current = validateLayout(input.pages);
-        else throw new Error('Operação inválida.');
-        const next = { current, previous: before.current };
+        let buttonBorder = before.buttonBorder;
+        let buttonTheme = before.buttonTheme;
+        if (input.operation === 'undo') {
+          current = before.previous ?? before.current;
+          if (before.previous) buttonBorder = before.previousButtonBorder;
+          if (before.previous) buttonTheme = before.previousButtonTheme;
+        } else if (input.operation === 'default') {
+          current = DEFAULT_LAYOUT;
+          buttonBorder = 'default';
+          buttonTheme = 'default';
+        } else if (input.operation === 'save') {
+          current = validateLayout(input.pages);
+          if (input.buttonBorder !== undefined) buttonBorder = normalizeButtonBorder(input.buttonBorder);
+          if (input.buttonTheme !== undefined) buttonTheme = normalizeButtonTheme(input.buttonTheme);
+        } else throw new Error('Operação inválida.');
+        const next = {
+          current, previous: before.current, buttonBorder, previousButtonBorder: before.buttonBorder,
+          buttonTheme, previousButtonTheme: before.buttonTheme,
+        };
         const after = snapshot(next);
         if (after.revision === input.revision) return snapshot(before);
         const temporary = file + '.' + randomUUID() + '.tmp';
@@ -168,7 +196,12 @@ export async function layoutRoute(req, res) {
       chunks.push(chunk);
     }
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (input.operation === 'import-preview') return reply(200, { pages: validateLayout(input.pages) });
+    if (input.operation === 'import-preview') {
+      return reply(200, {
+        pages: validateLayout(input.pages), buttonBorder: normalizeButtonBorder(input.buttonBorder),
+        buttonTheme: normalizeButtonTheme(input.buttonTheme),
+      });
+    }
     return layoutReply(await layoutStore.update(input));
   } catch (error) {
     return reply(error.status ?? 400, { message: error instanceof SyntaxError ? 'Layout inválido.' : error.message });

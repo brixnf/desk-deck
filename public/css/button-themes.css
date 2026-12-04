@@ -1,0 +1,13 @@
+[data-deck-button-theme="graphite"] {
+  --button-theme-background: #202329;
+}
+
+[data-deck-button-theme="aurora"] :is(.appearance-tile, [data-widget="button"]) {
+  --button-theme-accent: var(--preview-accent, var(--button-custom-accent, var(--brand-border, var(--shortcut-accent, #82d7f7))));
+  --button-theme-background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--button-theme-accent) 29%, #171a24), #171a24 78%);
+}
+
+[data-deck-button-theme]:not([data-deck-button-theme="default"]) .appearance-tile,
+[data-deck-button-theme]:not([data-deck-button-theme="default"]) #pages [data-widget="button"]:not([data-feedback]) {
+  background: var(--button-theme-background);
+}

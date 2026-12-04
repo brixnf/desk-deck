@@ -13,7 +13,8 @@
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/brand/icon-192.png">
   <title>Desk Deck</title>
-  <link rel="stylesheet" href="/css/style.css?v=93">
+  <link rel="stylesheet" href="/css/style.css?v=103">
+  <link rel="stylesheet" href="/css/button-themes.css?v=1">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
 </head>
 <body>
@@ -39,6 +40,14 @@
       <button value="primary">Monitor principal</button>
       <button value="secondary">Monitor secundário</button>
       <button value="cancel" autofocus>Cancelar</button>
+    </form>
+  </dialog>
+  <dialog id="shutdown-confirm" class="deck-picker" aria-labelledby="shutdown-title" aria-describedby="shutdown-description">
+    <h2 id="shutdown-title">Desligar o PC?</h2>
+    <p id="shutdown-description">O Windows vai encerrar a sessão atual.</p>
+    <form method="dialog">
+      <button value="cancel" autofocus>Cancelar</button>
+      <button value="shutdown">Desligar</button>
     </form>
   </dialog>
   <dialog id="split-windows" class="deck-picker" aria-labelledby="split-windows-title">
@@ -82,7 +91,7 @@
       <button type="submit">Fechar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/app.js?v=110"></script>
+  <script type="module" src="/js/app.js?v=123"></script>
   <script type="module" src="/js/pwa.js"></script>
 </body>
 </html>

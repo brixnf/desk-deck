@@ -5,6 +5,7 @@ import media from './media.js';
 import shortcut from './shortcut.js';
 import launch, { listSplitWindows, splitWindows } from './launch.js';
 import lock from './lock.js';
+import shutdown from './shutdown.js';
 import toggleNightLight from './night-light.js';
 import { playFirstSound, stopSound } from './soundpad.js';
 import { setEndpointVolume, toggleMicrophoneMute } from '../lib/audio-endpoint.js';
@@ -29,6 +30,7 @@ export const actions = {
   'microphone-mute': toggleMicrophoneMute,
   'switch-audio-output': switchAudioOutput,
   'lock-pc': lock,
+  'shutdown-pc': shutdown,
   'night-light': toggleNightLight,
   'soundpad-play-first': playFirstSound,
   'soundpad-stop': stopSound,

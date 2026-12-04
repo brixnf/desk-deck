@@ -48,6 +48,7 @@ try {
 
     $stage = Join-Path $work 'app'
     New-Item -ItemType Directory -Path $stage | Out-Null
+    & (Join-Path $PSScriptRoot 'build-editor.ps1') -OutputDirectory (Join-Path $stage 'editor')
     foreach ($name in @('server', 'public', 'package.json', 'package-lock.json')) {
         Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage -Recurse
     }
@@ -63,6 +64,9 @@ try {
         throw 'O pacote contem arquivos com nomes reservados para dados locais ou chaves.'
     }
     Copy-Item -LiteralPath $nodeExe -Destination $stage
+    foreach ($name in @('setup.ps1', 'desinstalar.bat')) {
+        Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage
+    }
     Copy-Item -LiteralPath (Join-Path $nodeHome 'LICENSE') -Destination (Join-Path $stage 'LICENSE-Node.js.txt')
 
     Write-Host 'Instalando dependencias a partir do package-lock.json...'

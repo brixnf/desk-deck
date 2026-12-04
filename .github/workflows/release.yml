@@ -186,7 +186,7 @@ jobs:
         run: |
           $options = @('--generate-notes')
           if ($env:GITHUB_REF_NAME -match '-rc\.') {
-            $options = @('--prerelease', '--latest=false', '--notes', 'Versao de teste para Windows 11 x64. Inclui pareamento por QR code no editor quando o servidor roda com --lan, alem dos ajustes na abertura automatica por USB. O APK da pre-release usa assinatura temporaria. Se o Android recusar a atualizacao por assinatura diferente, preserve o app existente ate decidir se deseja substitui-lo. O teste de abertura automatica no aparelho ainda esta pendente.')
+            $options = @('--prerelease', '--latest=false', '--notes', 'Versao de teste para Windows 11 x64. Inclui o editor executavel e o Painel renovado com catalogo, inspetor, previa por aparelho e historico de rascunho. Tambem inclui os ajustes de conexao USB e Wi-Fi e de personalizacao dos botoes. O APK da pre-release usa assinatura temporaria. Se o Android recusar a atualizacao por assinatura diferente, preserve o app existente ate decidir se deseja substitui-lo. O teste de abertura automatica no aparelho ainda esta pendente.')
           }
           gh release create $env:GITHUB_REF_NAME 'dist/deskdeck-win-x64.zip' 'dist/checksums.txt' 'dist/setup.ps1' 'dist/instalar.bat' --repo $env:GITHUB_REPOSITORY --verify-tag --title "Desk Deck $env:GITHUB_REF_NAME" @options
           if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel publicar a release.' }

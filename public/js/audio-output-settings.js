@@ -1,6 +1,7 @@
 const form = document.getElementById('audio-output-form');
 const panel = form.closest('details');
 const status = document.getElementById('audio-output-status');
+const summary = document.getElementById('audio-output-summary');
 const refresh = document.getElementById('refresh-audio-outputs');
 const submit = form.querySelector('[type="submit"]');
 const fields = [form.elements.first, form.elements.second];
@@ -11,6 +12,9 @@ let outputCount = 0;
 function render({ outputs, pair }) {
   loaded = true;
   outputCount = outputs.length;
+  const configured = pair.filter(Boolean).length;
+  summary.textContent = configured === 1 ? '1 saída configurada' : `${configured} saídas configuradas`;
+  summary.hidden = !configured;
   fields.forEach((field, index) => {
     field.replaceChildren(new Option('Escolher saída', ''), ...outputs.map(({ id, name, active }) =>
       new Option(active ? `${name} (atual)` : name, id)));
@@ -46,12 +50,6 @@ async function update(pair) {
     for (const field of fields) field.disabled = !loaded;
     submit.disabled = outputCount < 2;
   }
-}
-
-export function showAudioOutputSettings(show) {
-  if (panel.hidden === !show) return;
-  panel.hidden = !show;
-  panel.open = show;
 }
 
 panel.addEventListener('toggle', () => { if (!panel.hidden && panel.open && !loaded) update(); });

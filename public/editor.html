@@ -7,26 +7,58 @@
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
   <script>
     if (location.protocol === 'file:') location.replace('http://127.0.0.1:3000/editor');
-    try { document.documentElement.dataset.editorTheme = localStorage.getItem('deskdeck.editor-theme') === 'light' ? 'light' : 'dark'; } catch {}
+    let editorTheme = 'dark';
+    try {
+      const stored = localStorage.getItem('deskdeck.editor-theme');
+      if (['dark', 'light', 'system'].includes(stored)) editorTheme = stored;
+    } catch {}
+    document.documentElement.dataset.editorThemePreference = editorTheme;
+    document.documentElement.dataset.editorTheme = editorTheme === 'system'
+      ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : editorTheme;
   </script>
-  <link rel="stylesheet" href="/css/editor.css?v=108">
+  <link rel="stylesheet" href="/css/editor.css?v=129">
+  <link rel="stylesheet" href="/css/button-themes.css?v=1">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
   <title>Editor de layout · DeskDeck</title>
 </head>
 <body>
+  <div class="desktop-shell">
+    <nav class="desktop-nav panel" aria-label="Seções do Desk Deck">
+      <button type="button" data-section aria-controls="desktop-panel" aria-current="page">
+        <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>
+        <span>Painel</span>
+      </button>
+      <button type="button" data-section aria-controls="desktop-connection">
+        <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15v-2a4 4 0 0 1 4-4h2m6 0v2a4 4 0 0 1-4 4h-2m-2-3h4M3 15h6v3H3zM15 6h6v3h-6z"/></svg>
+        <span>Conexão <span id="pairing-pending" hidden>Autorizar</span></span>
+      </button>
+      <button type="button" data-section aria-controls="desktop-buttons">
+        <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
+        <span>Botões</span>
+      </button>
+      <button type="button" data-section aria-controls="editor-settings">
+        <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3h5l.6 2.5 2 .9 2.3-1.2 2.5 4.3-1.9 1.7v2l1.9 1.7-2.5 4.3-2.3-1.2-2 .9-.6 2.1h-5l-.6-2.1-2-.9-2.3 1.2-2.5-4.3 1.9-1.7v-2L2 9.5l2.5-4.3 2.3 1.2 2-.9z"/><circle cx="12" cy="12" r="3.2"/></svg>
+        <span>Configurações</span>
+      </button>
+    </nav>
+    <main class="desktop-content">
+      <div class="editor-status">
+        <p id="feedback" role="status">Carregando layout…</p>
+      </div>
+      <section id="desktop-panel" aria-label="Painel">
   <header class="top">
     <div class="editor-identity">
       <a class="editor-brand" href="/" aria-label="DeskDeck · Abrir painel"><img src="/brand/icon-192.png" width="44" height="44" alt=""></a>
       <div>
         <span class="brand-name">DeskDeck</span>
         <h1>Editor de layout</h1>
-        <p id="usb-diagnostic">Verificando conexão USB…</p>
       </div>
     </div>
     <div class="toolbar">
-      <label class="theme-control">Tema do editor
-        <select id="editor-theme"><option value="dark">Escuro</option><option value="light">Claro</option></select>
-      </label>
+      <div class="draft-history" role="group" aria-label="Histórico do rascunho">
+        <button id="draft-undo" type="button" title="Desfazer no rascunho (Ctrl+Z)" disabled>Desfazer</button>
+        <button id="draft-redo" type="button" title="Refazer no rascunho (Ctrl+Y)" disabled>Refazer</button>
+      </div>
       <details class="toolbar-menu">
         <summary>Layout<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
         <div class="layout-actions">
@@ -39,29 +71,132 @@
           </div>
         </div>
       </details>
-      <button id="editor-settings-open" type="button" aria-haspopup="dialog">Configurações</button>
-      <button id="lan-pairing-open" type="button" aria-haspopup="dialog" hidden>Conectar por Wi-Fi</button>
       <div class="save-group">
-        <span id="unsaved-changes" hidden>Alterações pendentes</span>
+        <span id="unsaved-changes" hidden>Alterações não salvas</span>
         <button id="save" class="primary" disabled>Salvar alterações</button>
       </div>
     </div>
   </header>
-  <div class="editor-status">
-    <p id="feedback" role="status">Carregando layout…</p>
+  <div id="editor" data-mode="preview" hidden>
+    <aside class="panel tab-panel">
+      <div class="tabs-tools">
+      <div class="heading"><h2>Abas</h2><button id="add-tab">+ Nova aba</button></div>
+      <button id="add-profile" type="button" aria-haspopup="dialog">
+        Perfis prontos
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
+      </div>
+      <ol id="tabs"></ol>
+    </aside>
+    <section class="panel workspace" aria-labelledby="selected-tab-title">
+      <header class="heading workspace-header">
+        <h2><button id="selected-tab-title" class="ghost" type="button" title="Renomear aba"></button></h2>
+        <label id="tab-name-field" hidden>Nome da aba<input id="title" maxlength="32"></label>
+        <button id="widgets-drawer-open" type="button" aria-haspopup="dialog" aria-controls="widgets-drawer" hidden>Widgets</button>
+        <div class="mode-controls" role="group" aria-label="Modo da aba selecionada">
+          <button id="preview-mode" type="button" aria-pressed="true" aria-controls="preview-panel">Pré-visualizar</button>
+          <button id="edit-mode" type="button" aria-pressed="false" aria-controls="edit-panel">Editar</button>
+        </div>
+      </header>
+      <details id="preview-options" open>
+      <summary>Aparelho e zoom</summary>
+      <div class="preview-tools" role="group" aria-label="Aparelho e escala da prévia">
+        <label>Aparelho <select id="preview-device">
+          <option value="phone">Celular</option>
+          <option value="compact">Celular compacto</option>
+          <option value="tablet">Tablet</option>
+        </select></label>
+        <label>Orientação <select id="preview-orientation">
+          <option value="landscape">Paisagem</option>
+          <option value="portrait">Retrato</option>
+        </select></label>
+        <label>Zoom da prévia <select id="preview-zoom">
+          <option value="fit">Ajustar à tela</option>
+          <option value="actual">100%</option>
+        </select></label>
+        <label id="preview-grid-option" hidden><input id="preview-grid-visibility" type="checkbox" checked> Mostrar grade</label>
+      </div>
+      </details>
+      <section id="edit-panel" aria-label="Editar widgets" hidden>
+        <div class="edit-workspace">
+          <div class="edit-canvas">
+            <div class="device-stage">
+              <div class="edit-device">
+                <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
+                <div class="edit-device-nav" aria-hidden="true">•••</div>
+              </div>
+            </div>
+            <p class="preview-note tab-reorder-tip">Arraste as abas pela alça para mudar a ordem.</p>
+            <div class="fields">
+              <button id="uniform-widgets" type="button" title="Redistribui os widgets por toda a grade e recalcula seus tamanhos.">Distribuir pela grade</button>
+              <button id="placement-help-open" type="button" aria-haspopup="dialog" aria-controls="placement-help" aria-label="Ajuda e atalhos da grade">?</button>
+            </div>
+          </div>
+          <div id="widget-panels-home">
+          <div id="widget-panels" class="widget-panels">
+            <section id="widget-inspector" class="widget-settings" aria-label="Inspetor do widget" hidden></section>
+            <div class="widget-panel-tabs" role="tablist" aria-label="Widgets">
+              <button id="widgets-on-screen" type="button" role="tab" aria-selected="true" aria-controls="widgets-list-panel">Na tela</button>
+              <button id="widgets-add" type="button" role="tab" aria-selected="false" aria-controls="widgets-catalog-panel" tabindex="-1">Adicionar</button>
+            </div>
+            <section id="widgets-list-panel" role="tabpanel" aria-labelledby="widgets-on-screen">
+              <p id="widgets-empty" hidden>Nenhum widget nesta aba.</p>
+              <ol id="cards"></ol>
+            </section>
+            <section id="widgets-catalog-panel" role="tabpanel" aria-labelledby="widgets-add" hidden>
+              <div class="heading">
+                <h2 id="catalog-title">Adicionar um widget</h2>
+                <button id="show-all-widgets" type="button" hidden>Ver todos os widgets</button>
+                <input id="catalog-search" type="search" aria-label="Pesquisar widgets" autocomplete="off">
+              </div>
+              <div id="catalog-categories" class="catalog-categories" role="group" aria-label="Categorias de widgets"></div>
+              <p id="catalog-status" class="catalog-status" role="status"></p>
+              <ul id="catalog-list" aria-label="Catálogo de widgets"></ul>
+            </section>
+          </div>
+          </div>
+        </div>
+      </section>
+      <section id="preview-panel" aria-label="Prévia no celular">
+        <div class="heading preview-heading">
+          <h2>Prévia no celular</h2>
+        </div>
+        <div class="device-stage">
+          <div id="preview">
+            <div id="device-screen">
+              <iframe id="device-preview" title="Prévia do painel no celular"></iframe>
+            </div>
+          </div>
+        </div>
+        <p class="preview-note">Dados ao vivo do PC quando conectado. Clima e limites do Codex usam exemplos nesta prévia. Alterações de layout aparecem antes de salvar.</p>
+      </section>
+    </section>
   </div>
-  <dialog id="lan-pairing" class="panel editor-settings" aria-labelledby="lan-pairing-title">
+      </section>
+      <section id="desktop-connection" class="desktop-section" aria-labelledby="desktop-connection-title" hidden>
+        <h1 id="desktop-connection-title">Conexão</h1>
+        <section class="settings-card" aria-labelledby="usb-status-title">
+          <h2 id="usb-status-title">USB</h2>
+          <p id="usb-diagnostic" role="status">Verificando conexão USB…</p>
+        </section>
+  <section id="lan-pairing" class="settings-card" aria-labelledby="lan-pairing-title">
     <div class="heading">
       <h2 id="lan-pairing-title">Conectar celular por Wi-Fi</h2>
-      <form method="dialog"><button type="submit">Fechar</button></form>
+      <div class="toolbar">
+        <button id="lan-toggle" type="button" disabled>Ativar Wi-Fi</button>
+      </div>
     </div>
-    <ol class="pairing-steps">
+    <p id="lan-pairing-status" role="status"></p>
+    <div id="lan-pairing-help" hidden>
+      <p>Use o celular e o PC na mesma rede privada. O Desk Deck mantém essa escolha ao reiniciar.</p>
+    </div>
+    <ol class="pairing-steps" hidden>
       <li>Escaneie o QR code com a câmera do Android.</li>
       <li>Toque em <strong>Abrir no aplicativo</strong>.</li>
       <li>Compare o código mostrado no celular com o pedido de autorização no editor.</li>
     </ol>
-    <img class="pairing-qr" width="240" height="240" alt="QR code para conectar ao Desk Deck pela rede local">
-  </dialog>
+    <img class="pairing-qr" width="240" height="240" alt="QR code para conectar ao Desk Deck pela rede local" hidden>
+  </section>
   <details id="usb-pairing" class="panel audio-output-settings" hidden>
     <summary>Autorizar celular</summary>
     <div class="pairing-request">
@@ -71,74 +206,31 @@
     <button id="usb-pairing-deny" type="button">Recusar</button>
     </div>
   </details>
-  <dialog id="editor-settings" class="panel editor-settings" aria-labelledby="editor-settings-title">
+
+      </section>
+  <section id="editor-settings" class="desktop-section" hidden aria-labelledby="editor-settings-title">
     <div class="heading">
-      <h2 id="editor-settings-title">Configurações</h2>
-      <form method="dialog"><button type="submit">Fechar</button></form>
+      <h1 id="editor-settings-title">Configurações</h1>
     </div>
-  <section id="spotify-settings" class="settings-card" aria-labelledby="spotify-settings-title">
-    <div class="heading">
-      <h2 id="spotify-settings-title">Spotify</h2>
-      <span id="spotify-connected-badge" class="connection-badge" hidden>Conectado</span>
-    </div>
-    <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
-    <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
-    <form id="spotify-configure" class="fields" hidden>
-      <label>Client ID<input id="spotify-client-id" required maxlength="32" pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false"></label>
-      <button type="submit">Salvar Client ID</button>
-    </form>
-    <a id="spotify-setup" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" hidden>Abrir Spotify for Developers</a>
-    <button id="spotify-disconnect" class="danger" type="button" hidden>Desconectar Spotify</button>
-  </section>
-  <section class="settings-card" aria-labelledby="weather-settings-title">
-    <h2 id="weather-settings-title">Cidade e clima</h2>
-    <p id="weather-current" class="weather-current" hidden></p>
-    <p id="weather-status" class="preview-note" role="status">Carregando cidade…</p>
-    <form id="weather-search">
-      <label for="weather-city">Buscar cidade</label>
-      <input id="weather-city" type="search" required minlength="3" maxlength="100" placeholder="Ex.: Piraí">
-      <button type="submit">Buscar</button>
-    </form>
-    <div id="weather-save" hidden>
-      <label for="weather-results">Resultados</label>
-      <select id="weather-results"></select>
-      <button id="save-settings" class="primary" type="button" disabled>Salvar alterações</button>
+  <section class="settings-group" aria-labelledby="general-title">
+    <h2 id="general-title">Editor</h2>
+    <div class="settings-card">
+      <fieldset class="editor-theme-options" id="editor-theme">
+        <legend>Tema do editor</legend>
+        <div class="settings-segments">
+          <label><input type="radio" name="editor-theme" value="light"><span><svg class="editor-glyph" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19m0-14-1.4 1.4M6.4 17.6 5 19"/></svg>Claro</span></label>
+          <label><input type="radio" name="editor-theme" value="dark" checked><span><svg class="editor-glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.5 15.3A8.8 8.8 0 0 1 8.7 3.5a9 9 0 1 0 11.8 11.8Z"/></svg>Escuro</span></label>
+          <label><input type="radio" name="editor-theme" value="system"><span><svg class="editor-glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>Sistema</span></label>
+        </div>
+      </fieldset>
+      <p class="preview-note">Vale só para o editor, não muda o painel do celular.</p>
+      <p id="editor-theme-status" class="preview-note settings-confirmation" role="status"></p>
     </div>
   </section>
-  </dialog>
-  <main id="editor" data-mode="preview" hidden>
-    <aside class="panel tab-panel">
-      <div class="heading"><h2>Abas</h2><button id="add-tab">+ Nova aba</button></div>
-      <button id="add-profile" type="button" aria-haspopup="dialog">
-        Perfis prontos
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-      </button>
-      <ol id="tabs"></ol>
-    </aside>
-    <section class="panel workspace" aria-labelledby="selected-tab-title">
-      <header class="heading workspace-header">
-        <h2 id="selected-tab-title"></h2>
-        <div class="mode-controls" role="group" aria-label="Modo da aba selecionada">
-          <button id="preview-mode" type="button" aria-pressed="true" aria-controls="preview-panel">Pré-visualizar</button>
-          <button id="edit-mode" type="button" aria-pressed="false" aria-controls="edit-panel">Editar</button>
-        </div>
-      </header>
-      <section id="edit-panel" aria-label="Editar widgets" hidden>
-        <div class="device-stage">
-          <div class="edit-device">
-            <div id="placement-grid" role="group" aria-label="Grade de posicionamento dos widgets" aria-describedby="placement-tip"></div>
-            <div class="edit-device-nav" aria-hidden="true">•••</div>
-          </div>
-        </div>
-        <p class="preview-note" id="placement-tip">Arraste o widget para mover. Puxe a dobra no canto para mudar a largura e a altura.</p>
-        <div class="fields">
-          <label>Nome da aba<input id="title" maxlength="32"></label>
-          <button id="remove-tab" class="danger">Remover aba</button>
-          <button id="uniform-widgets" type="button">Uniformizar widgets</button>
-          <button id="remove-widget" class="danger" type="button" disabled>Remover widget</button>
-        </div>
-        <details class="panel audio-output-settings" hidden>
-          <summary>Configurar saídas de áudio</summary>
+  <section class="settings-group" aria-labelledby="audio-settings-title">
+    <h2 id="audio-settings-title">Áudio</h2>
+        <details class="settings-card audio-output-settings">
+          <summary>Configurar saídas de áudio <span id="audio-output-summary" hidden></span></summary>
           <form id="audio-output-form" class="fields">
             <label>Saída 1<select name="first" required disabled></select></label>
             <label>Saída 2<select name="second" required disabled></select></label>
@@ -147,45 +239,209 @@
           </form>
           <p id="audio-output-status" class="preview-note" role="status"></p>
         </details>
-        <div class="widget-panels">
-          <section aria-labelledby="catalog-title">
-            <div class="heading">
-              <h2 id="catalog-title">Adicionar um widget</h2>
-              <input id="catalog-search" type="search" aria-label="Pesquisar widgets" autocomplete="off">
-            </div>
-            <p id="catalog-status" class="catalog-status" role="status"></p>
-            <ul id="catalog-list" aria-label="Catálogo de widgets"></ul>
-          </section>
-          <section aria-labelledby="cards-title">
-            <h2 id="cards-title">Widgets na aba</h2>
-            <ol id="cards"></ol>
-          </section>
-        </div>
-      </section>
-      <section id="preview-panel" aria-label="Prévia no celular">
-        <div class="heading preview-heading">
-          <h2>Prévia no celular</h2>
-          <label>Orientação<select id="orientation"><option value="landscape">Paisagem</option><option value="portrait">Retrato</option></select></label>
-        </div>
-        <div class="device-stage">
-          <div id="preview">
-            <div id="device-screen">
-              <iframe id="device-preview" title="Prévia do painel no celular" src="/?preview=editor"></iframe>
-            </div>
+  </section>
+  <section class="settings-group" aria-labelledby="integrations-title">
+    <h2 id="integrations-title">Integrações</h2>
+  <section id="spotify-settings" class="settings-card" aria-labelledby="spotify-settings-title">
+    <div class="heading">
+      <h3 id="spotify-settings-title">Spotify</h3>
+      <span id="spotify-connected-badge" class="connection-badge" hidden>Conectado</span>
+    </div>
+    <p id="spotify-status" class="preview-note" role="status">Verificando integração…</p>
+    <div id="spotify-setup-steps" hidden>
+      <form id="spotify-configure" class="fields" novalidate>
+        <label>Client ID<input id="spotify-client-id" required maxlength="32" pattern="[a-fA-F0-9]{32}" autocomplete="off" spellcheck="false" aria-describedby="spotify-client-error"></label>
+        <button type="submit">Salvar Client ID</button>
+        <p id="spotify-client-error" class="preview-note" data-error role="status"></p>
+      </form>
+      <details>
+        <summary>Ajuda com o Client ID</summary>
+        <p>Abra seu app no Spotify for Developers e copie o Client ID. Se ainda precisar cadastrar a URI de redirecionamento, use o endereço abaixo.</p>
+        <a class="settings-button" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Abrir Spotify for Developers</a>
+        <div class="fields">
+          <label for="spotify-redirect-uri">URI de redirecionamento</label>
+          <div class="settings-input-row">
+            <input id="spotify-redirect-uri" value="http://127.0.0.1:3000/api/spotify/callback" readonly>
+            <button id="spotify-copy-uri" type="button">Copiar</button>
           </div>
+          <p id="spotify-copy-status" role="status" class="preview-note"></p>
         </div>
-        <p class="preview-note">Dados simulados. Alterações aparecem aqui antes de salvar.</p>
+      </details>
+    </div>
+    <div class="spotify-settings-actions">
+      <button id="spotify-connect" type="button" hidden>Conectar Spotify</button>
+      <button id="spotify-disconnect" class="danger" type="button" hidden>Desconectar Spotify</button>
+    </div>
+  </section>
+  <section class="settings-card" aria-labelledby="weather-settings-title">
+    <h3 id="weather-settings-title">Cidade e clima</h3>
+    <p id="weather-current" class="weather-current" hidden></p>
+    <p id="weather-status" class="preview-note" role="status">Carregando cidade…</p>
+    <form id="weather-search">
+      <label for="weather-city">Buscar cidade</label>
+      <input id="weather-city" type="search" required minlength="3" maxlength="100" placeholder="Ex.: Piraí">
+      <button type="submit">Buscar</button>
+    </form>
+    <fieldset id="weather-save" hidden>
+      <legend>Resultados da busca</legend>
+      <div id="weather-results" class="weather-results"></div>
+      <button id="save-settings" class="primary" type="button" disabled>Salvar cidade</button>
+    </fieldset>
+  </section>
+  </section>
+  </section>
+
+  <section id="desktop-buttons" class="panel" hidden aria-labelledby="button-appearance-title">
+    <header class="buttons-header">
+      <h1 id="button-appearance-title">Botões</h1>
+      <div class="buttons-toolbar">
+        <label for="buttons-page">Página</label>
+        <select id="buttons-page"></select>
+        <button id="add-button-from-appearance" type="button" disabled>
+          <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          Adicionar botão
+        </button>
+      </div>
+    </header>
+    <form class="appearance-form">
+      <div class="buttons-workspace">
+        <div id="buttons-device" class="device-stage">
+          <div id="buttons-screen"><iframe id="buttons-frame" title="Grade visual dos botões"></iframe></div>
+        </div>
+        <p id="buttons-touch-warning" class="preview-note" role="status" hidden></p>
+        <details class="appearance-picker appearance-shortcuts">
+          <summary>Lista de atalhos</summary>
+          <div class="appearance-choices" data-appearance-shortcuts></div>
+        </details>
+      </div>
+      <aside class="appearance-individual settings-card" aria-labelledby="appearance-selected-title" hidden>
+        <header class="appearance-inspector-heading">
+          <span class="appearance-scope">Só este botão</span>
+          <h3 id="appearance-selected-title"><span data-appearance-title-icon></span><span data-appearance-title></span></h3>
+          <p class="preview-note"><strong>Ação</strong> <span data-appearance-action></span></p>
+        </header>
+        <div class="appearance-preview" hidden>
+          <div class="appearance-tile"><span class="appearance-icon"></span><strong></strong></div>
+          <label data-appearance-state>Estado na prévia
+            <select name="state"><option value="normal">Normal</option><option value="muted">Mutado</option></select>
+          </label>
+        </div>
+        <div class="appearance-fields" hidden>
+          <fieldset class="appearance-picker appearance-icon-picker">
+            <legend>Ícone</legend>
+            <div class="appearance-choices" data-appearance-icons></div>
+            <label class="appearance-size" for="appearance-icon-size">
+              <span>Tamanho do ícone</span><output for="appearance-icon-size">34 px</output>
+            </label>
+            <input id="appearance-icon-size" name="iconSize" type="range" min="22" max="58" step="2" value="34">
+          </fieldset>
+          <fieldset class="appearance-picker appearance-color-picker"><legend>Cor</legend>
+          <div class="appearance-choices">
+            <label class="appearance-choice"><input type="radio" name="color" value="default" checked><span><span class="appearance-swatch" data-color="default" aria-hidden="true"></span><span>Padrão do botão</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="amber"><span><span class="appearance-swatch" data-color="amber" aria-hidden="true"></span><span>Âmbar</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="blue"><span><span class="appearance-swatch" data-color="blue" aria-hidden="true"></span><span>Azul</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="cyan"><span><span class="appearance-swatch" data-color="cyan" aria-hidden="true"></span><span>Ciano</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="mint"><span><span class="appearance-swatch" data-color="mint" aria-hidden="true"></span><span>Menta</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="orange"><span><span class="appearance-swatch" data-color="orange" aria-hidden="true"></span><span>Laranja</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="pink"><span><span class="appearance-swatch" data-color="pink" aria-hidden="true"></span><span>Rosa</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="red"><span><span class="appearance-swatch" data-color="red" aria-hidden="true"></span><span>Vermelho</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="violet"><span><span class="appearance-swatch" data-color="violet" aria-hidden="true"></span><span>Violeta</span></span></label>
+            <label class="appearance-choice"><input type="radio" name="color" value="silver"><span><span class="appearance-swatch" data-color="silver" aria-hidden="true"></span><span>Prata</span></span></label>
+          </div>
+          </fieldset>
+          <fieldset class="appearance-picker appearance-label-picker">
+            <legend>Rótulo</legend>
+            <label class="appearance-label-toggle"><input type="checkbox" name="showLabel" checked> Exibir rótulo</label>
+            <label>Posição do rótulo
+              <select name="label"><option value="below">Abaixo</option><option value="aside">Ao lado</option></select>
+            </label>
+          </fieldset>
+        </div>
+        <fieldset class="appearance-picker" data-app-name-option hidden>
+          <legend>Nome do aplicativo</legend>
+          <label class="appearance-label-toggle"><input type="checkbox" name="showAppName" checked> Exibir nome do app</label>
+        </fieldset>
+        <footer class="appearance-inspector-footer">
+          <button type="button" class="ghost" data-appearance-reset>Restaurar este botão</button>
+        </footer>
+      </aside>
+      <section class="appearance-general" aria-labelledby="appearance-general-title">
+        <div class="heading"><h3 id="appearance-general-title">Aparência</h3><span class="appearance-scope">Vale para todos os botões e abas</span></div>
+      <fieldset class="appearance-global appearance-theme-options">
+        <legend>Temas dos botões</legend>
+        <div class="appearance-style-choices" data-appearance-themes>
+          <label class="appearance-choice"><input type="radio" name="theme" value="default" checked><span>Padrão</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="graphite"><span>Grafite</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="aurora"><span>Aurora</span></label>
+        </div>
+      </fieldset>
+      <fieldset class="appearance-global appearance-border-options">
+        <legend>Estilo geral de borda</legend>
+        <div class="appearance-style-choices">
+          <label class="appearance-choice"><input type="radio" name="border" value="default" checked><span>Padrão</span></label>
+          <label class="appearance-choice"><input type="radio" name="border" value="soft"><span>Mais arredondada</span></label>
+          <label class="appearance-choice"><input type="radio" name="border" value="square"><span>Cantos retos</span></label>
+          <label class="appearance-choice"><input type="radio" name="border" value="outline"><span>Contorno forte</span></label>
+          <label class="appearance-choice"><input type="radio" name="border" value="borderless"><span>Sem contorno</span></label>
+        </div>
+        <template id="appearance-style-samples">
+          <span class="appearance-samples" aria-hidden="true">
+            <span class="appearance-tile" data-icon="microphone" title="Microfone"></span>
+            <span class="appearance-tile" data-icon="volumeUp" data-color="blue" title="Volume +"></span>
+            <span class="appearance-tile" data-icon="splitWindows" data-color="violet" title="Dividir telas"></span>
+          </span>
+        </template>
+      </fieldset>
+      <button type="button" data-appearance-reset-global>Restaurar estilos gerais</button>
       </section>
-    </section>
-  </main>
+      <p class="preview-note appearance-actions" data-appearance-status role="status"></p>
+    </form>
+  </section>
+
+    </main>
+  </div>
+  <dialog id="widgets-drawer" class="panel" aria-labelledby="widgets-drawer-title">
+    <header class="heading">
+      <h2 id="widgets-drawer-title">Widgets</h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </header>
+  </dialog>
+  <div id="tab-actions" popover class="panel" aria-label="Ações da aba">
+    <button id="rename-tab" type="button">Renomear</button>
+    <button id="duplicate-tab" type="button">Duplicar</button>
+    <button id="remove-tab" class="danger" type="button">Remover</button>
+  </div>
+  <dialog id="placement-help" class="panel" aria-labelledby="placement-help-title">
+    <h2 id="placement-help-title">Atalhos da grade</h2>
+    <p id="placement-tip">Arraste o cartão para mover e puxe o canto para redimensionar.</p>
+    <ul>
+      <li>Tab / Shift+Tab — Percorrer os controles</li>
+      <li>Setas — Mover o widget em foco</li>
+      <li>Shift+setas — Redimensionar o widget em foco</li>
+      <li>Delete — Remover o widget selecionado</li>
+      <li>Ctrl+D — Duplicar o widget selecionado</li>
+      <li>Esc — Limpar seleção</li>
+      <li>Ctrl+F — Pesquisar no catálogo</li>
+      <li>Ctrl+Z / Ctrl+Y — Desfazer / Refazer no rascunho</li>
+    </ul>
+    <form method="dialog"><button type="submit">Fechar</button></form>
+  </dialog>
+  <div class="appearance-pending-bar panel" id="appearance-pending-bar" role="region" aria-label="Alterações de aparência" hidden>
+    <p role="status">Alterações não aplicadas</p>
+    <div class="appearance-pending-actions">
+      <button type="button" class="ghost" data-appearance-discard>Descartar</button>
+      <button type="button" class="primary" data-appearance-apply>Aplicar ao layout</button>
+    </div>
+  </div>
   <dialog id="layout-profiles" class="panel" aria-labelledby="layout-profiles-title">
     <h2 id="layout-profiles-title">Adicionar uma aba pronta</h2>
     <form method="dialog">
       <button value="jogo"><strong>Jogo</strong><small>Microfone, replay, mídia e baterias.</small></button>
-      <button value="filme"><strong>Filme</strong><small>Reprodução, volume, saída de áudio e luz noturna.</small></button>
+      <button value="filme"><strong>Filme</strong><small>Reprodução, volume, luz noturna e desligar PC.</small></button>
+      <button value="trabalho"><strong>Trabalho</strong><small>Relógio, volume, captura e bloqueio.</small></button>
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=112"></script>
+  <script type="module" src="/js/editor.js?v=141"></script>
 </body>
 </html>

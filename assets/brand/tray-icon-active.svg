@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>DeskDeck</title>
+  <rect width="24" height="24" rx="5.25" fill="#09090B"/>
+  <rect x="1.45" y="5" width="21.1" height="14" rx="3.35" fill="none" stroke="#FAFAFA" stroke-opacity="0.66" stroke-width="0.55"/>
+  <rect x="2.5" y="6.05" width="19" height="11.9" rx="2.55" fill="#27272A" stroke="#3F3F46" stroke-width="0.65"/>
+  <g fill="#18181B" stroke="#52525B" stroke-width="0.4">
+    <rect x="4.35" y="8" width="4.25" height="4.4" rx="0.85"/>
+    <rect x="9.35" y="8" width="4.25" height="4.4" rx="0.85"/>
+  </g>
+  <path d="M5.55 9.15h1.85" stroke="#A1A1AA" stroke-width="0.8" stroke-linecap="round"/>
+  <path d="M10.55 9.15h1.85" stroke="#F59E0B" stroke-width="0.8" stroke-linecap="round"/>
+  <circle cx="17.4" cy="10.2" r="2.45" fill="#18181B" stroke="#52525B" stroke-width="0.45"/>
+  <circle cx="17.4" cy="10.2" r="1.55" fill="#FBBF24"/>
+  <path d="M4.85 15.45h14.3" stroke="#09090B" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M4.85 15.45h8.25" stroke="#F59E0B" stroke-width="0.75" stroke-linecap="round"/>
+  <rect x="12.2" y="14.1" width="1.8" height="2.7" rx="0.48" fill="#E4E4E7"/>
+</svg>

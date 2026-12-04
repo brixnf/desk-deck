@@ -1,6 +1,37 @@
 import { PAGES } from './pages.js';
 
 export const CATALOG = new Map();
+export const BUTTON_ACCENTS = {
+  default: '#ace3ba', amber: '#f4d585', blue: '#9ed8ea', cyan: '#76e4e9', mint: '#75e4c1',
+  orange: '#ffb37c', pink: '#f5afda', red: '#ff939b', violet: '#cbb8f2', silver: '#d6dbe4',
+};
+export const DEFAULT_BUTTON_ICON_SIZE = 34;
+export const normalizeButtonBorder = (value) =>
+  ['soft', 'square', 'outline', 'borderless'].includes(value) ? value : 'default';
+export const normalizeButtonTheme = (value) =>
+  ['graphite', 'aurora'].includes(value) ? value : 'default';
+
+export function buttonAppearanceIcons(widget) {
+  if (widget?.type !== 'button' || !widget.shortcutIcon) return [];
+  const original = [widget.shortcutIcon, 'Ícone original'];
+  if (widget.action === 'microphone-mute') return [
+    original, ['microphoneCompact', 'Microfone compacto'], ['microphoneStudio', 'Microfone de estúdio'], ['microphoneWave', 'Onda de voz'],
+  ];
+  if (widget.muteSource || widget.action === 'night-light') return [original];
+  return [original, ['appearanceBolt', 'Raio'], ['appearanceStar', 'Estrela'], ['appearanceTarget', 'Alvo']];
+}
+
+export function normalizeButtonAppearance(widget, value) {
+  if (!value || !widget) return;
+  const { icon, color, label, iconSize } = value;
+  if (!buttonAppearanceIcons(widget).some(([id]) => id === icon) ||
+      typeof color !== 'string' || !Object.hasOwn(BUTTON_ACCENTS, color) ||
+      !['below', 'aside', 'none'].includes(label) || !Number.isInteger(iconSize) ||
+      iconSize < 22 || iconSize > 58 || iconSize % 2 !== 0) return;
+  if (icon !== widget.shortcutIcon || color !== 'default' || label !== 'below' || iconSize !== DEFAULT_BUTTON_ICON_SIZE) {
+    return { icon, color, label, iconSize };
+  }
+}
 export const APP_MONITORS = {
   primary: 'Monitor principal',
   secondary: 'Monitor secundário',
@@ -32,6 +63,7 @@ const descriptions = {
   batteries: 'Mostra a bateria dos periféricos compatíveis conectados ao PC.',
   replay: 'Envia Alt + F10 para salvar um replay no NVIDIA App.',
   lock: 'Bloqueia a sessão do Windows.',
+  shutdown: 'Desliga o computador após confirmação.',
   soundpadFirst: 'Toca o primeiro efeito do Soundpad nos seus fones e na entrada de áudio da call.',
   soundpadStop: 'Interrompe o efeito que o Soundpad está reproduzindo.',
   'discord-soundboard': 'Abre o menu de efeitos sonoros na sobreposição do Discord enquanto você joga.',
@@ -102,6 +134,9 @@ for (const widget of [
 }
 registerWidget({ id: 'acoes', title: 'Atalhos' }, { type: 'button', label: 'Atalho personalizado', action: 'custom-shortcut' });
 registerWidget({ id: 'acoes', title: 'Atalhos' }, {
+  type: 'button', label: 'Desligar PC', action: 'shutdown-pc', shortcutIcon: 'shutdown',
+});
+registerWidget({ id: 'acoes', title: 'Atalhos' }, {
   type: 'button', label: 'Área de trabalho', action: 'shortcut', params: { keys: ['WIN', 'D'] }, shortcutIcon: 'desktop',
 });
 registerWidget({ id: 'sistema', title: 'Início' }, { type: 'quickTimer', label: 'Timer rápido', defaultSize: { span: 6, rows: 3 } });
@@ -131,7 +166,7 @@ function defaultGrid(page) {
   const original = DEFAULT_LAYOUT.find((item) => item.id === page.id);
   const positions = defaultPlacements[page.id];
   if (!original || page.cols !== null || !positions || positions.length !== page.widgets.length ||
-      JSON.stringify(page.widgets) !== JSON.stringify(original.widgets)) return null;
+      JSON.stringify(page.widgets.map(({ appearance, ...widget }) => widget)) !== JSON.stringify(original.widgets)) return null;
   return {
     ...page, cols: page.id === 'acoes' ? 3 : GRID_COLUMNS, gridRows: SCREEN_ROWS,
     widgets: page.widgets.map((widget, index) => {
@@ -353,7 +388,7 @@ export function equalAppsGrid(page, spotifyAvailable) {
     items,
     visible: {
       ...page, cols, gridRows: count / cols,
-      widgets: items.map(({ key, monitor }) => ({ key, span: 1, monitor })),
+      widgets: items.map(({ key, monitor, logoOnly }) => ({ key, span: 1, monitor, logoOnly })),
     },
   };
 }
@@ -367,12 +402,16 @@ export function resolveLayout(layout, spotifyAvailable = false) {
       ? { ...refined, widgets: refined.widgets.filter((widget) => widgetAvailable(widget, spotifyAvailable)) }
       : equalAppsGrid(stored, spotifyAvailable).visible;
     const grid = layoutGrid(page);
+    const sourceIndexes = stored.widgets.flatMap((widget, index) => widgetAvailable(widget, spotifyAvailable) ? [index] : []);
     const widgets = page.widgets.map((item, index) => ({
       ...CATALOG.get(item.key).widget,
       timerPage: stored.id,
       ...(item.monitor ? { monitor: item.monitor } : {}),
+      ...(item.logoOnly === true ? { logoOnly: true } : {}),
+      ...(item.appearance ? { appearance: normalizeButtonAppearance(CATALOG.get(item.key).widget, item.appearance) } : {}),
       ...(item.custom ? { label: item.custom.label, params: { pageId: stored.id, index: stored.widgets.findIndex(w => w.key === item.key && JSON.stringify(w.custom) === JSON.stringify(item.custom)) } } : {}),
       position: grid[index],
+      editorIndex: stored.id === 'apps' ? index : sourceIndexes[index],
     }));
     const playlistBelow = page.id === 'midia' && widgets.some(({ type, position }) =>
       type === 'spotifyPlaylists' && position.row === SCREEN_ROWS + 1 && position.column === 1 &&

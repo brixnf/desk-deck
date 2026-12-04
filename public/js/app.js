@@ -1,20 +1,30 @@
-import { DEFAULT_LAYOUT, resolveLayout } from './layout.js';
+import { BUTTON_ACCENTS, DEFAULT_LAYOUT, DEFAULT_BUTTON_ICON_SIZE, normalizeButtonBorder, normalizeButtonTheme, resolveLayout } from './layout.js';
 import { spotifyPlaylists } from './spotify.js?v=2';
 import { historyChart } from './history.js';
 import { weather } from './weather.js?v=2';
-import { shortcutIcon } from './shortcut-icons.js';
+import { shortcutIcon } from './shortcut-icons.js?v=5';
 import { mountCodexLimits } from './codex-limits.js';
 import { mountVolumeControl } from './volume-control.js?v=2';
 import { coverAccent } from './media-accent.js';
 import { ensurePaired } from './pairing.js?v=5';
 
-await ensurePaired({ offerUsb: window.parent === window });
-
 const previewMode = new URLSearchParams(location.search).get('preview') === 'editor' && window.parent !== window;
+const buttonsPreview = previewMode && new URLSearchParams(location.search).get('buttons') === '1';
+let buttonsPreviewPage;
+if (!previewMode) await ensurePaired({ offerUsb: window.parent === window });
 if (previewMode) document.body.classList.add('layout-preview');
 let bus = new EventTarget();
 let previewRender;
-const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
+const previewData = new Map();
+let previewStatus = 'offline';
+function emit(type, detail) {
+  if (previewMode && type === 'data') previewData.set(detail.source, detail);
+  if (previewMode && type === 'status') {
+    previewStatus = detail;
+    if (detail === 'offline') previewData.clear();
+  }
+  bus.dispatchEvent(new CustomEvent(type, { detail }));
+}
 let ws;
 let nextRequestId = 0;
 let lastPcReply;
@@ -171,7 +181,7 @@ function createSplitPicker(dialog) {
 }
 
 function send(msg) {
-  if (ws?.readyState !== 1) return false;
+  if (previewMode || ws?.readyState !== 1) return false;
   ws.send(JSON.stringify(msg));
   return true;
 }
@@ -356,7 +366,13 @@ const widgets = {
     const connection = el.querySelector('.connection');
     const [pcName, transport] = connection.children;
     const local = ['127.0.0.1', 'localhost'].includes(location.hostname);
-    transport.textContent = /Android/i.test(navigator.userAgent) ? (local ? 'USB' : 'Wi-Fi') : (local ? 'Local' : 'Rede');
+    const [transportIcon, transportLabel] = /Android/i.test(navigator.userAgent)
+      ? local ? ['connectionUsb', 'Conexão USB'] : ['connectionWifi', 'Conexão Wi-Fi']
+      : local ? ['desktop', 'Conexão local'] : ['connectionLan', 'Conexão pela rede local'];
+    transport.innerHTML = shortcutIcon(transportIcon, 'connection-glyph');
+    transport.setAttribute('role', 'img');
+    transport.setAttribute('aria-label', transportLabel);
+    transport.title = transportLabel;
     let hostname = '';
     const date = el.querySelector('.clock-date');
     const format = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -480,11 +496,24 @@ const widgets = {
     el.classList.add('btn');
     if (cfg.icon) el.dataset.mediaControl = cfg.params.key;
     if (cfg.logo) el.dataset.app = cfg.params.app;
+    if (cfg.logo && cfg.logoOnly) {
+      el.dataset.logoOnly = '';
+      el.setAttribute('aria-label', cfg.label);
+    }
     if (cfg.shortcutIcon) el.dataset.shortcutIcon = cfg.shortcutIcon;
+    const appearance = cfg.appearance;
+    if (appearance) {
+      el.dataset.buttonLabel = appearance.label;
+      if (appearance.label === 'none') el.setAttribute('aria-label', cfg.label);
+      if (appearance.color !== 'default') el.style.setProperty('--button-custom-accent', BUTTON_ACCENTS[appearance.color]);
+      if (appearance.iconSize !== DEFAULT_BUTTON_ICON_SIZE) {
+        el.style.setProperty('--button-icon-size', `${appearance.iconSize}px`);
+      }
+    }
     el.innerHTML = `
       ${cfg.icon ? `<span class="media-icon" aria-hidden="true">${shortcutIcon(cfg.icon, 'media-glyph')}</span>` : ''}
       ${cfg.logo ? `<img class="app-logo" src="${cfg.logo}" alt="">` : ''}
-      ${cfg.shortcutIcon ? shortcutIcon(cfg.shortcutIcon) : ''}
+      ${cfg.shortcutIcon ? shortcutIcon(appearance?.icon ?? cfg.shortcutIcon) : ''}
       <span class="btn-label"></span>
       <span class="small">${action === 'media-volume' ? 'Volume da mídia' : cfg.hint ?? (cfg.icon || cfg.logo || cfg.shortcutIcon ? '' : 'toque para usar')}</span>`;
     el.querySelector('.btn-label').textContent = cfg.label;
@@ -559,6 +588,16 @@ const widgets = {
       navigator.vibrate?.(15);
     }
     el.addEventListener('click', () => {
+      if (action === 'shutdown-pc') {
+        if (waitingFor !== undefined) return;
+        const dialog = document.getElementById('shutdown-confirm');
+        dialog.returnValue = '';
+        dialog.addEventListener('close', () => {
+          if (dialog.returnValue === 'shutdown') runAction({ confirmed: true });
+        }, { once: true });
+        dialog.showModal();
+        return;
+      }
       if (cfg.action === 'split-windows') {
         openSplitPicker(feedback);
         return;
@@ -771,6 +810,102 @@ if (spotifyResult) {
   history.replaceState(null, '', startUrl);
 }
 
+function bindButtonsGrid(pageEl, page, mediaConsole) {
+  const post = (type, data) => window.parent.postMessage({ type, page: page.id, ...data }, location.origin);
+  const buttons = [...pageEl.querySelectorAll('[data-editor-button]')];
+  let dragged;
+  for (const button of buttons) {
+    const index = Number(button.dataset.editorButton);
+    button.draggable = true;
+    button.addEventListener('dragstart', (event) => {
+      dragged = index;
+      event.dataTransfer.setData('text/plain', String(index));
+      event.dataTransfer.effectAllowed = 'move';
+    });
+    button.addEventListener('dragend', () => { dragged = undefined; });
+  }
+  pageEl.addEventListener('keydown', (event) => {
+    const button = event.target.closest('[data-editor-button], .preview-add-slot');
+    if (!button) return;
+    const positions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (event.key === 'Delete' && button.hasAttribute('data-editor-button')) {
+      event.preventDefault();
+      post('remove-preview-button', { index: Number(button.dataset.editorButton) });
+    }
+    if (!positions[event.key]) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const [dx, dy] = positions[event.key];
+    const origin = button.getBoundingClientRect();
+    const targets = [...pageEl.querySelectorAll('[data-editor-button], .preview-add-slot')].flatMap((element) => {
+      if (element === button) return [];
+      const rect = element.getBoundingClientRect();
+      const x = rect.x + rect.width / 2 - origin.x - origin.width / 2;
+      const y = rect.y + rect.height / 2 - origin.y - origin.height / 2;
+      const forward = x * dx + y * dy;
+      return forward > 1 ? [{ element, score: forward + Math.abs(x * dy - y * dx) * 3 }] : [];
+    });
+    targets.sort((a, b) => a.score - b.score)[0]?.element.focus();
+  });
+  pageEl.addEventListener('dragover', (event) => {
+    if (dragged !== undefined) event.preventDefault();
+  });
+  pageEl.addEventListener('drop', (event) => {
+    if (dragged === undefined) return;
+    event.preventDefault();
+    const css = getComputedStyle(pageEl);
+    const rect = pageEl.getBoundingClientRect();
+    function trackAt(offset, tracks, gap) {
+      const sizes = tracks.split(' ').map(parseFloat);
+      for (const [index, size] of sizes.entries()) {
+        if (offset < size + gap / 2) return index + 1;
+        offset -= size + gap;
+      }
+      return sizes.length;
+    }
+    const column = trackAt(event.clientX - rect.left - parseFloat(css.paddingLeft), css.gridTemplateColumns, parseFloat(css.columnGap));
+    const row = trackAt(event.clientY - rect.top - parseFloat(css.paddingTop), css.gridTemplateRows, parseFloat(css.rowGap));
+    post('move-preview-button', { index: dragged, row, column, columns: page.cols, rows: page.screenRows });
+    dragged = undefined;
+  });
+  const touchObserver = new ResizeObserver(() => {
+    let small = 0;
+    for (const button of buttons) {
+      const undersized = button.offsetWidth < 48 || button.offsetHeight < 48;
+      button.toggleAttribute('data-small-touch', undersized);
+      if (undersized) small++;
+    }
+    post('preview-touch-size', { small });
+  });
+  if (!buttons.length) post('preview-touch-size', { small: 0 });
+  for (const button of buttons) touchObserver.observe(button);
+  previewRender?.signal.addEventListener('abort', () => touchObserver.disconnect(), { once: true });
+
+  if (mediaConsole) return;
+  const occupied = page.widgets.map(({ position }) => position);
+  const free = (row, column) => !occupied.some((slot) =>
+    row >= slot.row && row < slot.row + slot.height && column >= slot.column && column < slot.column + slot.width);
+  for (let row = 1; row <= page.screenRows; row++) {
+    for (let column = 1; column <= page.cols; column++) {
+      if (!free(row, column)) continue;
+      let width = 1;
+      while (column + width <= page.cols && free(row, column + width)) width++;
+      let height = 1;
+      while (row + height <= page.screenRows && Array.from({ length: width }, (_, i) => column + i)
+        .every((x) => free(row + height, x))) height++;
+      occupied.push({ row, column, width, height });
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = 'preview-add-slot';
+      slot.textContent = '+';
+      slot.setAttribute('aria-label', `Adicionar botão na linha ${row}, coluna ${column}`);
+      slot.style.gridArea = `${row} / ${column} / span ${height} / span ${width}`;
+      slot.addEventListener('click', () => post('add-preview-button', { row, column, columns: page.cols, rows: page.screenRows }));
+      pageEl.append(slot);
+    }
+  }
+}
+
 function renderPages() {
   activePages.forEach((page, i) => {
     const pageEl = document.createElement('div');
@@ -821,11 +956,22 @@ function renderPages() {
           playlistActivators.set(i, activates);
         }
       }
+      if (buttonsPreview && cfg.type === 'button') {
+        el.dataset.editorButton = cfg.editorIndex;
+        if (cfg.appearance || cfg.logoOnly) {
+          el.dataset.editorPersonalized = '';
+          el.setAttribute('aria-label', `${cfg.label} · Personalizado`);
+        }
+        el.addEventListener('click', () => window.parent.postMessage({
+          type: 'select-preview-button', page: page.id, index: cfg.editorIndex,
+        }, location.origin));
+      }
       if (mediaConsole && cfg.action === 'media') transport.appendChild(el);
       else if (mediaConsole && cfg.type === 'volumeSlider') mediaConsole.appendChild(el);
       else pageEl.appendChild(el);
     }
     if (mediaConsole) pageEl.querySelector('.np').after(mediaConsole);
+    if (buttonsPreview && page.id === buttonsPreviewPage) bindButtonsGrid(pageEl, page, mediaConsole);
     pagesEl.appendChild(pageEl);
 
     const dot = document.createElement('button');
@@ -984,6 +1130,8 @@ async function start() {
   const use = (snapshot) => {
     if (!snapshot?.revision) return;
     activePages = resolveLayout(snapshot.pages ?? DEFAULT_LAYOUT, snapshot.spotifyPlaylistsEnabled);
+    document.body.dataset.deckButtonBorder = normalizeButtonBorder(snapshot.buttonBorder);
+    document.body.dataset.deckButtonTheme = normalizeButtonTheme(snapshot.buttonTheme);
     layoutRevision = snapshot.revision;
   };
   try {
@@ -1017,41 +1165,42 @@ async function start() {
   connect();
 }
 
-function showPreview(pages, selected, spotifyPlaylistsEnabled) {
+function showPreview(pages, selected, spotifyPlaylistsEnabled, buttonBorder, buttonTheme) {
+  buttonsPreviewPage = selected;
+  const focused = buttonsPreview ? document.activeElement?.dataset.editorButton : undefined;
+  const previousPage = activePages[current]?.id;
   const resolved = resolveLayout(pages, spotifyPlaylistsEnabled);
   previewRender?.abort();
   previewRender = new AbortController();
   bus = new EventTarget();
   activePages = resolved;
+  document.body.dataset.deckButtonBorder = normalizeButtonBorder(buttonBorder);
+  document.body.dataset.deckButtonTheme = normalizeButtonTheme(buttonTheme);
   pagesEl.replaceChildren();
   dotsEl.replaceChildren();
   renderPages();
   const index = Math.max(0, activePages.findIndex((page) => page.id === selected));
   goTo(index, false);
   setCurrent(index);
-  emit('status', 'online');
-  const samples = {
-    clock: { time: '14:32:08' },
-    system: {
-      cpu: 38, cpuTemperature: 55, cpuModel: 'AMD Ryzen 7 5700X',
-      gpu: 26, gpuTemperature: 49, gpuModel: 'NVIDIA GeForce RTX 4060',
-      ram: { percent: 62, usedGB: 9.9, totalGB: 16, technology: 'DDR4' }, network: { down: 18.4, up: 2.3 },
-      latency: { ms: 18, loss: 0 }, disk: { busy: 22, read: 36.4, write: 8.2 },
-      volumes: [{ drive: 'C:', freeGB: 340, totalGB: 931 }], vram: { percent: 52, usedGB: 4.2, totalGB: 8 },
-    },
-    audio: { microphone: false, output: false, level: 42 },
-    'night-light': { enabled: false },
-    batteries: { devices: [{ kind: 'mouse', name: 'Delux M900 Pro', percent: 72 }, { kind: 'controller', name: 'Controle XInput 1', level: 'Baixa' }] },
-    media: { status: 'Playing', app: 'chrome', title: 'Faixa de exemplo', artist: 'Artista', position: 42, duration: 175, volumeLevel: 42 },
-  };
-  for (const [source, payload] of Object.entries(samples)) emit('data', { source, payload });
+  if (focused !== undefined && previousPage === selected) {
+    pagesEl.children[index]?.querySelector(`[data-editor-button="${focused}"]`)?.focus({ preventScroll: true });
+  }
+  emit('status', previewStatus);
+  for (const detail of previewData.values()) emit('data', detail);
 }
 
 if (previewMode) {
   showPreview(DEFAULT_LAYOUT);
+  connect();
   window.addEventListener('message', ({ source, origin, data }) => {
+    if (buttonsPreview && source === window.parent && origin === location.origin && data?.type === 'highlight-preview-button') {
+      for (const button of pagesEl.querySelectorAll('[data-editor-button]')) {
+        if (!button.closest('[inert]') && Number(button.dataset.editorButton) === data.index) button.setAttribute('aria-current', 'true');
+        else button.removeAttribute('aria-current');
+      }
+    }
     if (source === window.parent && origin === location.origin && data?.type === 'layout-preview') {
-      showPreview(data.pages, data.selected, data.spotifyPlaylistsEnabled);
+      showPreview(data.pages, data.selected, data.spotifyPlaylistsEnabled, data.buttonBorder, data.buttonTheme);
     }
   });
 } else start();

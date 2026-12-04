@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { apiRoutes } from './api.js';
-import { hasPanelHost, hasPanelOrigin, isLanRequest, lanPanelAddress } from './local-request.js';
+import { hasLocalHost, hasLocalOrigin, hasPanelHost, hasPanelOrigin, isLanRequest, lanPanelAddress } from './local-request.js';
 import { isPaired, pairingRoute, pairingShortcutRoute, pairingUsbRoute } from './pairing.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
@@ -18,7 +18,7 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
-export function createStaticHandler() {
+export function createStaticHandler({ setWifiEnabled } = {}) {
   return async (req, res) => {
     if (!hasPanelHost(req) || (!['GET', 'HEAD'].includes(req.method) && !hasPanelOrigin(req))) {
       res.writeHead(403);
@@ -39,6 +39,24 @@ export function createStaticHandler() {
       return res.end('{"ready":true}');
     }
     if (urlPath === '/api/pairing') return pairingRoute(req, res);
+    if (['/api/pairing/lan-status', '/api/pairing/lan-enable', '/api/pairing/lan-disable'].includes(urlPath)) {
+      const reply = (status, value) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify(value));
+      };
+      if (!hasLocalHost(req) || isLanRequest(req) || !isPaired(req)) return reply(403, {});
+      if (urlPath === '/api/pairing/lan-status') {
+        return req.method === 'GET' ? reply(200, { active: Boolean(lanPanelAddress()) }) : reply(405, {});
+      }
+      if (req.method !== 'POST' || !hasLocalOrigin(req)) return reply(403, {});
+      if (!setWifiEnabled) return reply(503, {});
+      try {
+        await setWifiEnabled(urlPath === '/api/pairing/lan-enable');
+        return reply(200, { active: Boolean(lanPanelAddress()) });
+      } catch (error) {
+        return reply(503, { message: error.message });
+      }
+    }
     if (urlPath === '/api/pairing/lan-qr') {
       const address = lanPanelAddress();
       if (req.method !== 'GET' || isLanRequest(req) || !isPaired(req) || !address) {

@@ -1,67 +1,574 @@
-import { APP_MONITORS, CATALOG, GRID_ROWS, equalAppsGrid, gridColumns, gridOverlaps, gridRowCount, layoutGrid, moveGridWidget, refineGrid, supportsAppMonitor, uniformGrid, widgetAvailable } from './layout.js';
-import { shortcutIcon } from './shortcut-icons.js';
-import { showAudioOutputSettings } from './audio-output-settings.js';
+import { APP_MONITORS, CATALOG, DEFAULT_BUTTON_ICON_SIZE, GRID_ROWS, equalAppsGrid, gridColumns, gridOverlaps, gridRowCount, layoutGrid, moveGridWidget, normalizeButtonBorder, normalizeButtonTheme, normalizeButtonAppearance, buttonAppearanceIcons, refineGrid, supportsAppMonitor, uniformGrid, widgetAvailable } from './layout.js';
+import { shortcutIcon } from './shortcut-icons.js?v=4';
+import './audio-output-settings.js?v=2';
 import { createProfilePage } from './layout-profiles.js';
-import { mountSpotifySettings } from './spotify-settings.js?v=6';
-import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from './weather-settings.js?v=3';
+import { mountSpotifySettings } from './spotify-settings.js?v=9';
+import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from './weather-settings.js?v=4';
 import { ensurePaired, watchUsbPairing } from './pairing.js?v=4';
 
 await ensurePaired();
 loadWeatherLocation();
 watchUsbPairing();
 const lanPairing = document.getElementById('lan-pairing');
-const lanPairingOpen = document.getElementById('lan-pairing-open');
 const lanQr = lanPairing.querySelector('img');
-lanPairingOpen.addEventListener('click', () => lanPairing.showModal());
-lanQr.addEventListener('load', () => { lanPairingOpen.hidden = false; }, { once: true });
-lanQr.src = '/api/pairing/lan-qr';
+const lanStatus = document.getElementById('lan-pairing-status');
+const lanHelp = document.getElementById('lan-pairing-help');
+const lanToggle = document.getElementById('lan-toggle');
+const lanSteps = lanPairing.querySelector('.pairing-steps');
+let lanActive;
+let checkingLan = false;
+
+function updateLanControls() {
+  lanToggle.textContent = lanActive ? 'Desativar Wi-Fi' : 'Ativar Wi-Fi';
+  lanToggle.disabled = checkingLan || lanActive === undefined;
+}
+
+function showLanState(active) {
+  lanActive = active;
+  lanHelp.hidden = active;
+  lanSteps.hidden = lanQr.hidden = true;
+  if (!active) {
+    lanQr.removeAttribute('src');
+    lanStatus.textContent = 'Wi-Fi desativado. O celular pode conectar por USB.';
+    return;
+  }
+  lanStatus.textContent = 'Wi-Fi ativo. Carregando QR code…';
+  lanQr.src = '/api/pairing/lan-qr?' + Date.now();
+}
+
+lanQr.addEventListener('load', () => {
+  if (!lanActive) return;
+  lanStatus.textContent = 'Wi-Fi disponível para pareamento.';
+  lanHelp.hidden = true;
+  lanSteps.hidden = lanQr.hidden = false;
+});
+lanQr.addEventListener('error', () => {
+  if (!lanActive) return;
+  lanStatus.textContent = 'Wi-Fi ativo. Reabra Conexão para tentar carregar o QR code novamente.';
+  lanSteps.hidden = lanQr.hidden = true;
+});
+async function refreshLanQr() {
+  if (checkingLan) return;
+  checkingLan = true;
+  updateLanControls();
+  lanStatus.textContent = 'Verificando a conexão por Wi-Fi…';
+  try {
+    const response = await fetch('/api/pairing/lan-status', { cache: 'no-store' });
+    if (!response.ok) throw new Error();
+    showLanState((await response.json()).active);
+  } catch {
+    lanStatus.textContent = 'Não foi possível verificar o Wi-Fi. Reabra a seção para tentar novamente.';
+  } finally {
+    checkingLan = false;
+    updateLanControls();
+  }
+}
+lanToggle.addEventListener('click', async () => {
+  const enable = !lanActive;
+  checkingLan = true;
+  updateLanControls();
+  lanStatus.textContent = enable ? 'Ativando Wi-Fi…' : 'Desativando Wi-Fi…';
+  try {
+    const response = await fetch('/api/pairing/lan-' + (enable ? 'enable' : 'disable'), { method: 'POST' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Não foi possível mudar o estado do Wi-Fi.');
+    showLanState(result.active);
+  } catch (error) {
+    lanStatus.textContent = error.message;
+  } finally {
+    checkingLan = false;
+    updateLanControls();
+  }
+});
 
 const get = (id) => document.getElementById(id);
+const buttonsSection = get('desktop-buttons');
+const appearanceForm = buttonsSection.querySelector('form');
+const appearanceTile = buttonsSection.querySelector('.appearance-tile');
+const appearanceIcon = buttonsSection.querySelector('.appearance-icon');
+const appearanceSize = buttonsSection.querySelector('output');
+const appearancePendingBar = get('appearance-pending-bar');
+const appearanceApply = appearancePendingBar.querySelector('[data-appearance-apply]');
+const pendingButtonStyles = new Map();
+const pendingAppLogos = new Map();
+let pendingBorder;
+let pendingTheme;
+const appearanceStatus = buttonsSection.querySelector('[data-appearance-status]');
+const appearanceShortcutChoices = buttonsSection.querySelector('[data-appearance-shortcuts]');
+const buttonsPage = get('buttons-page');
+const buttonsFrame = get('buttons-frame');
+const buttonsDevice = get('buttons-device');
+const buttonsScreen = get('buttons-screen');
+let gridSelection;
+let pendingButtonSlot;
+const touchWarning = get('buttons-touch-warning');
+
+new ResizeObserver(() => {
+  const style = getComputedStyle(buttonsDevice);
+  const available = buttonsDevice.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  if (available <= 0) return;
+  const scale = Math.min(1, available / 914);
+  buttonsScreen.style.width = `${914 * scale}px`;
+  buttonsScreen.style.height = `${411 * scale}px`;
+  buttonsFrame.style.transform = `scale(${scale})`;
+}).observe(buttonsDevice);
+
+function postButtonsPreview() {
+  if (!draft || buttonsSection.hidden) return;
+  if (!buttonsFrame.getAttribute('src')) {
+    buttonsFrame.src = '/?preview=editor&buttons=1';
+    return;
+  }
+  const pages = structuredClone(draft);
+  draft.forEach((page, pageIndex) => page.widgets.forEach((source, index) => {
+    applyPendingButtonChanges(source, pages[pageIndex].widgets[index]);
+  }));
+  buttonsFrame.contentWindow.postMessage({
+    type: 'layout-preview', pages, selected: buttonsPage.value, spotifyPlaylistsEnabled: snapshot.spotifyPlaylistsEnabled,
+    buttonBorder: pendingBorder ?? draftButtonBorder, buttonTheme: pendingTheme ?? draftButtonTheme,
+  }, location.origin);
+  buttonsFrame.contentWindow.postMessage({ type: 'highlight-preview-button', index: gridSelection }, location.origin);
+}
+
+buttonsFrame.addEventListener('load', postButtonsPreview);
+buttonsPage.addEventListener('change', () => {
+  gridSelection = undefined;
+  touchWarning.hidden = true;
+  loadAppearanceSection();
+});
+window.addEventListener('message', ({ source, origin, data }) => {
+  if (source !== buttonsFrame.contentWindow || origin !== location.origin ||
+      !data || data.page !== buttonsPage.value || buttonsSection.hidden) return;
+  if (data.type === 'preview-touch-size') {
+    touchWarning.hidden = !data.small;
+    touchWarning.textContent = data.small === 1
+      ? '1 botão tem área de toque menor que 48 px.' : `${data.small} botões têm área de toque menor que 48 px.`;
+    return;
+  }
+  const page = draft.find(({ id }) => id === data.page);
+  if (!page) return;
+  if (data.type === 'add-preview-button' || data.type === 'move-preview-button') {
+    if (![data.row, data.column, data.rows, data.columns].every(Number.isInteger) ||
+        data.row < 1 || data.row > data.rows || data.column < 1 || data.column > data.columns) return;
+    const { visible } = editableGrid(page);
+    const coordinate = {
+      row: 1 + Math.round((data.row - 1) * gridRowCount(visible, layoutGrid(visible)) / data.rows),
+      column: 1 + Math.round((data.column - 1) * gridColumns(visible) / data.columns),
+    };
+    if (data.type === 'add-preview-button') {
+      openButtonCatalog(page, coordinate);
+    } else {
+      const item = page.id === 'apps' ? editableGrid(page).items[data.index] : page.widgets[data.index];
+      if (CATALOG.get(item?.key)?.widget.type !== 'button') return;
+      selected = page.id;
+      placeWidget(item, coordinate.row, coordinate.column);
+      gridSelection = page.id === 'apps' ? editableGrid(page).items.indexOf(item) : page.widgets.indexOf(item);
+      loadAppearanceSection();
+    }
+    return;
+  }
+  if (data.type === 'remove-preview-button') {
+    const item = page.id === 'apps' ? editableGrid(page).items[data.index] : page.widgets[data.index];
+    const entry = CATALOG.get(item?.key);
+    if (entry?.widget.type !== 'button' || !confirm(`Remover ${item.custom?.label || entry.label} desta aba?`)) return;
+    selected = page.id;
+    removeWidget(item);
+    gridSelection = undefined;
+    loadAppearanceSection();
+    return;
+  }
+  if (data.type !== 'select-preview-button') return;
+  gridSelection = data.index;
+  for (const radio of appearanceShortcutChoices.querySelectorAll('input')) {
+    radio.checked = appearanceShortcuts[Number(radio.value)].index === gridSelection;
+  }
+  loadShortcutStyle();
+});
+const styleSamples = get('appearance-style-samples').content.firstElementChild;
+for (const choice of buttonsSection.querySelectorAll('.appearance-style-choices .appearance-choice')) {
+  const samples = styleSamples.cloneNode(true);
+  const input = choice.querySelector('input');
+  if (input.name === 'theme') samples.dataset.deckButtonTheme = input.value;
+  else samples.dataset.border = input.value;
+  for (const tile of samples.children) tile.innerHTML = shortcutIcon(tile.dataset.icon);
+  choice.lastElementChild.prepend(samples);
+}
+
+let appearanceShortcuts = [];
+
+function selectedShortcutIndex() {
+  const checked = appearanceShortcutChoices.querySelector('input:checked');
+  return checked ? Number(checked.value) : -1;
+}
+
+const effectiveButtonStyle = (item) => pendingButtonStyles.has(item) ? pendingButtonStyles.get(item) : item.appearance;
+const effectiveLogoOnly = (item) => pendingAppLogos.get(item) ?? (item.logoOnly === true);
+const appearancePending = () => pendingButtonStyles.size > 0 || pendingAppLogos.size > 0 ||
+  pendingBorder !== undefined || pendingTheme !== undefined;
+
+function applyPendingButtonChanges(source, destination) {
+  if (pendingButtonStyles.has(source)) {
+    const style = pendingButtonStyles.get(source);
+    if (style) destination.appearance = style;
+    else delete destination.appearance;
+  }
+  if (pendingAppLogos.has(source)) {
+    if (pendingAppLogos.get(source)) destination.logoOnly = true;
+    else delete destination.logoOnly;
+  }
+}
+
+function clearPendingAppearance() {
+  pendingButtonStyles.clear();
+  pendingAppLogos.clear();
+  pendingBorder = undefined;
+  pendingTheme = undefined;
+}
+
+function updateAppearancePending() {
+  appearancePendingBar.hidden = !appearancePending();
+  document.body.classList.toggle('has-appearance-pending', appearancePending());
+  for (const [index, { item, widget }] of appearanceShortcuts.entries()) {
+    const choice = appearanceShortcutChoices.children[index];
+    const style = effectiveButtonStyle(item);
+    if (!choice) continue;
+    choice.querySelector('[data-personalized-label]').hidden = !style && !effectiveLogoOnly(item);
+    if (widget.logo) continue;
+    const icon = choice.querySelector('.appearance-choice-icon');
+    const iconName = style?.icon ?? widget.shortcutIcon;
+    if (icon.dataset.icon !== iconName) {
+      icon.outerHTML = shortcutIcon(iconName, 'appearance-choice-icon');
+      choice.querySelector('.appearance-choice-icon').dataset.icon = iconName;
+    }
+  }
+  updateToolbar();
+}
+
+function stageAppearance() {
+  const fields = appearanceForm.elements;
+  const entry = appearanceShortcuts[selectedShortcutIndex()];
+  if (entry?.widget.logo) {
+    const logoOnly = !fields.showAppName.checked;
+    if (logoOnly === (entry.item.logoOnly === true)) pendingAppLogos.delete(entry.item);
+    else pendingAppLogos.set(entry.item, logoOnly);
+  } else if (entry) {
+    const style = normalizeButtonAppearance(entry.widget, {
+      icon: appearanceForm.querySelector('[name="icon"]:checked')?.value,
+      color: fields.color.value, label: fields.showLabel.checked ? fields.label.value : 'none', iconSize: fields.iconSize.valueAsNumber,
+    });
+    if (JSON.stringify(style) === JSON.stringify(entry.item.appearance)) pendingButtonStyles.delete(entry.item);
+    else pendingButtonStyles.set(entry.item, style);
+  }
+  pendingBorder = fields.border.value === draftButtonBorder ? undefined : fields.border.value;
+  pendingTheme = fields.theme.value === draftButtonTheme ? undefined : fields.theme.value;
+  updateAppearancePending();
+  renderButtonAppearance();
+}
+
+function appendAppearanceGraphic(container, icon, logo) {
+  if (logo) {
+    const img = document.createElement('img');
+    img.className = 'appearance-choice-icon';
+    img.src = logo;
+    img.alt = '';
+    container.replaceChildren(img);
+  } else {
+    container.innerHTML = shortcutIcon(icon, 'appearance-choice-icon');
+  }
+}
+
+function appearanceIconChoice({ group, value, icon, logo, label, checked, subtitle }) {
+  const choice = document.createElement('label');
+  choice.className = 'appearance-choice';
+  const radio = document.createElement('input');
+  radio.type = 'radio';
+  radio.name = group;
+  radio.value = value;
+  radio.checked = checked;
+  const contents = document.createElement('span');
+  appendAppearanceGraphic(contents, icon, logo);
+  const caption = document.createElement('span');
+  caption.textContent = label;
+  contents.append(caption);
+  if (subtitle) {
+    const context = document.createElement('small');
+    context.textContent = subtitle;
+    contents.append(context);
+    const personalized = document.createElement('small');
+    personalized.dataset.personalizedLabel = '';
+    personalized.textContent = 'Personalizado';
+    personalized.hidden = true;
+    contents.append(personalized);
+  }
+  choice.append(radio, contents);
+  return choice;
+}
+
+function renderButtonAppearance() {
+  const fields = appearanceForm.elements;
+  appearanceTile.dataset.color = fields.color.value;
+  appearanceTile.dataset.label = fields.showLabel.checked ? fields.label.value : 'none';
+  fields.label.disabled = !fields.showLabel.checked;
+  appearanceTile.dataset.state = fields.state.value;
+  appearanceTile.dataset.border = fields.border.value;
+  appearanceTile.parentElement.dataset.deckButtonTheme = fields.theme.value;
+  appearanceTile.style.setProperty('--appearance-icon-size', `${fields.iconSize.valueAsNumber}px`);
+  appearanceSize.value = `${fields.iconSize.valueAsNumber} px`;
+  const checked = appearanceForm.querySelector('[name="icon"]:checked');
+  appearanceIcon.innerHTML = checked ? shortcutIcon(checked.value) : '';
+  postButtonsPreview();
+}
+
+function loadShortcutStyle(style) {
+  const fields = appearanceForm.elements;
+  const entry = appearanceShortcuts[selectedShortcutIndex()];
+  const choices = buttonsSection.querySelector('[data-appearance-icons]');
+  const state = buttonsSection.querySelector('[data-appearance-state]');
+  const preview = buttonsSection.querySelector('.appearance-preview');
+  const isApp = Boolean(entry?.widget.logo);
+  buttonsSection.querySelector('.appearance-individual').hidden = !entry;
+  buttonsSection.querySelector('[data-app-name-option]').hidden = !isApp;
+  preview.hidden = !entry || isApp;
+  buttonsSection.querySelector('.appearance-fields').hidden = !entry || isApp;
+  choices.replaceChildren();
+  if (entry) {
+    const { widget, label } = entry;
+    buttonsSection.querySelector('[data-appearance-title]').textContent = `Botão: ${label}`;
+    appendAppearanceGraphic(buttonsSection.querySelector('[data-appearance-title-icon]'), widget.shortcutIcon, widget.logo);
+    buttonsSection.querySelector('[data-appearance-action]').textContent = isApp ? `Abrir ${widget.label}` : widget.label;
+  }
+  if (isApp) fields.showAppName.checked = style ? true : !effectiveLogoOnly(entry.item);
+  else if (entry) {
+    const { widget, label } = entry;
+    const current = style ?? effectiveButtonStyle(entry.item);
+    appearanceTile.querySelector('strong').textContent = label;
+    appearanceTile.dataset.originalIcon = widget.shortcutIcon;
+    const stateful = Boolean(widget.muteSource || widget.action === 'night-light');
+    state.hidden = !stateful;
+    fields.state.options[0].text = widget.action === 'night-light' ? 'Ligada' : 'Normal';
+    fields.state.options[1].text = widget.action === 'night-light' ? 'Desligada' : 'Mutado';
+    fields.state.value = 'normal';
+    choices.replaceChildren(...buttonAppearanceIcons(widget).map(([id, name]) => appearanceIconChoice({
+      group: 'icon', value: id, icon: id, label: name, checked: id === (current?.icon ?? widget.shortcutIcon),
+    })));
+    fields.color.value = current?.color ?? 'default';
+    fields.showLabel.checked = current?.label !== 'none';
+    fields.label.value = current?.label === 'aside' ? 'aside' : 'below';
+    fields.iconSize.value = current?.iconSize ?? DEFAULT_BUTTON_ICON_SIZE;
+  }
+  renderButtonAppearance();
+}
+
+function loadAppearanceSection() {
+  const pageId = buttonsPage.value || selected;
+  buttonsPage.replaceChildren(...(draft ?? []).map((page) => new Option(page.title, page.id)));
+  if (draft?.some(({ id }) => id === pageId)) buttonsPage.value = pageId;
+  const page = draft?.find(({ id }) => id === buttonsPage.value);
+  const items = page?.id === 'apps' ? editableGrid(page).items : page?.widgets;
+  appearanceShortcuts = items?.flatMap((item, index) => {
+    const widget = CATALOG.get(item.key)?.widget;
+    return widget?.logo || buttonAppearanceIcons(widget).length ? [{ item, widget, label: widget.label, page, index }] : [];
+  }) ?? [];
+  if (gridSelection === undefined) gridSelection = appearanceShortcuts[0]?.index;
+  appearanceShortcutChoices.replaceChildren(...appearanceShortcuts.map(({ item, page, label, index, widget }, choiceIndex) => {
+    const repeated = page.widgets.filter(({ key }) => key === item.key).length > 1;
+    return appearanceIconChoice({
+      group: 'shortcut', value: choiceIndex, icon: item.appearance?.icon ?? widget.shortcutIcon, logo: widget.logo,
+      label: repeated ? `${label} (${index + 1})` : label, subtitle: page.title, checked: index === gridSelection,
+    });
+  }));
+  appearanceShortcutChoices.parentElement.hidden = appearanceShortcuts.length === 0;
+  appearanceForm.elements.border.value = pendingBorder ?? draftButtonBorder;
+  appearanceForm.elements.theme.value = pendingTheme ?? draftButtonTheme;
+  appearanceStatus.textContent = appearanceShortcuts.length ? '' : 'Esta página não tem botões com aparência editável.';
+  loadShortcutStyle();
+  updateAppearancePending();
+}
+
+appearanceForm.addEventListener('change', (event) => {
+  if (event.target.name === 'shortcut') {
+    gridSelection = appearanceShortcuts[selectedShortcutIndex()]?.index;
+    loadShortcutStyle();
+  }
+  else if (event.target.name === 'state') renderButtonAppearance();
+  else stageAppearance();
+});
+appearanceForm.elements.iconSize.addEventListener('input', stageAppearance);
+appearanceForm.querySelector('[data-appearance-reset]').addEventListener('click', () => {
+  loadShortcutStyle({});
+  stageAppearance();
+});
+appearanceForm.querySelector('[data-appearance-reset-global]').addEventListener('click', () => {
+  appearanceForm.elements.border.value = 'default';
+  appearanceForm.elements.theme.value = 'default';
+  stageAppearance();
+});
+appearanceApply.addEventListener('click', () => {
+  if (!draft || busy) return;
+  for (const item of draft.flatMap((page) => page.widgets)) {
+    applyPendingButtonChanges(item, item);
+  }
+  draftButtonBorder = pendingBorder ?? draftButtonBorder;
+  draftButtonTheme = pendingTheme ?? draftButtonTheme;
+  clearPendingAppearance();
+  updateAppearancePending();
+  render();
+  if (!buttonsSection.hidden) loadAppearanceSection();
+  message(dirty() ? 'Aparência aplicada ao rascunho. Salve as alterações para atualizar o painel.' : 'A aparência já está aplicada.');
+});
+appearancePendingBar.querySelector('[data-appearance-discard]').addEventListener('click', () => {
+  clearPendingAppearance();
+  updateAppearancePending();
+  if (!buttonsSection.hidden) loadAppearanceSection();
+});
+const navigation = document.querySelectorAll('.desktop-nav [data-section]');
+function showSection(id) {
+  for (const button of navigation) {
+    const sectionId = button.getAttribute('aria-controls');
+    const active = sectionId === id;
+    get(sectionId).hidden = !active;
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  if (id === 'desktop-connection') {
+    refreshLanQr();
+    void updateUsbStatus();
+  }
+  if (id === 'desktop-buttons') loadAppearanceSection();
+}
+for (const button of navigation) {
+  button.addEventListener('click', () => showSection(button.getAttribute('aria-controls')));
+}
+const pendingPairing = get('usb-pairing');
+new MutationObserver(() => { get('pairing-pending').hidden = pendingPairing.hidden; })
+  .observe(pendingPairing, { attributes: true, attributeFilter: ['hidden'] });
+if (new URLSearchParams(location.search).has('spotify')) showSection('editor-settings');
 void mountSpotifySettings();
 const editor = get('editor');
 const tabs = get('tabs');
 const cards = get('cards');
 const theme = get('editor-theme');
-theme.value = document.documentElement.dataset.editorTheme ?? 'dark';
-theme.addEventListener('change', () => {
-  document.documentElement.dataset.editorTheme = theme.value;
-  try { localStorage.setItem('deskdeck.editor-theme', theme.value); } catch {}
+const themeStatus = get('editor-theme-status');
+let themeNoticeTimer;
+const systemLight = matchMedia('(prefers-color-scheme: light)');
+const themeSettings = document.documentElement.dataset;
+for (const option of theme.querySelectorAll('input')) option.checked = option.value === themeSettings.editorThemePreference;
+function updateEditorTheme() {
+  const preference = themeSettings.editorThemePreference;
+  themeSettings.editorTheme = preference === 'system' ? (systemLight.matches ? 'light' : 'dark') : preference;
+}
+systemLight.addEventListener('change', updateEditorTheme);
+theme.addEventListener('change', ({ target }) => {
+  themeSettings.editorThemePreference = target.value;
+  updateEditorTheme();
+  clearTimeout(themeNoticeTimer);
+  try {
+    localStorage.setItem('deskdeck.editor-theme', target.value);
+    themeStatus.removeAttribute('data-error');
+    themeStatus.textContent = 'Salvo';
+    themeNoticeTimer = setTimeout(() => { themeStatus.textContent = ''; }, 2500);
+  } catch {
+    themeStatus.setAttribute('data-error', '');
+    themeStatus.textContent = 'Não foi possível salvar o tema neste dispositivo.';
+  }
 });
 const title = get('title');
 const catalogSearch = get('catalog-search');
+const widgetPanels = get('widget-panels');
+const widgetPanelsHome = get('widget-panels-home');
+const widgetsDrawer = get('widgets-drawer');
+const widgetsDrawerOpen = get('widgets-drawer-open');
+const narrowLayout = matchMedia('(max-width: 1099px)');
+const compactPreviewTools = matchMedia('(max-width: 880px), (max-height: 620px)');
+const previewOptions = get('preview-options');
+previewOptions.open = !compactPreviewTools.matches;
+compactPreviewTools.addEventListener('change', () => { previewOptions.open = !compactPreviewTools.matches; });
+
+function openWidgetsDrawer() {
+  if (!narrowLayout.matches || widgetsDrawer.open) return;
+  widgetsDrawer.append(widgetPanels);
+  widgetsDrawer.showModal();
+}
+
+widgetsDrawerOpen.addEventListener('click', openWidgetsDrawer);
+widgetsDrawer.addEventListener('close', () => {
+  if (!widgetsDrawer.open) widgetPanelsHome.append(widgetPanels);
+});
+narrowLayout.addEventListener('change', () => {
+  if (!narrowLayout.matches && widgetsDrawer.open) widgetsDrawer.close();
+});
+const showAllWidgets = get('show-all-widgets');
+const addButtonFromAppearance = get('add-button-from-appearance');
+let buttonsOnly = false;
 const catalogList = get('catalog-list');
 const catalogStatus = get('catalog-status');
+const catalogCategories = get('catalog-categories');
+let catalogCategory = '';
+const widgetPanelTabs = [get('widgets-on-screen'), get('widgets-add')];
+
+function showWidgetPanel(index) {
+  widgetPanelTabs.forEach((control, position) => {
+    const active = index === position;
+    control.setAttribute('aria-selected', String(active));
+    control.tabIndex = active ? 0 : -1;
+    get(control.getAttribute('aria-controls')).hidden = !active;
+  });
+}
+
+widgetPanelTabs.forEach((control, index) => {
+  control.addEventListener('click', () => {
+    showWidgetPanel(index);
+    if (index === 1) catalogSearch.focus({ preventScroll: true });
+  });
+  control.addEventListener('keydown', (event) => {
+    const target = { ArrowLeft: 1 - index, ArrowRight: 1 - index, Home: 0, End: 1 }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    showWidgetPanel(target);
+    widgetPanelTabs[target].focus();
+  });
+});
 const save = get('save');
 const unsavedChanges = get('unsaved-changes');
 const saveSettings = get('save-settings');
 const settings = get('editor-settings');
-get('editor-settings-open').addEventListener('click', () => settings.showModal());
 const undo = get('undo');
+const draftUndo = get('draft-undo');
+const draftRedo = get('draft-redo');
 const reset = get('reset');
 const feedback = get('feedback');
 const preview = get('preview');
 const screen = get('device-screen');
 const frame = get('device-preview');
-const orientation = get('orientation');
 const tabTitle = get('selected-tab-title');
+const tabActions = get('tab-actions');
+const tabNameField = get('tab-name-field');
 const editMode = get('edit-mode');
 const previewMode = get('preview-mode');
 const placementGrid = get('placement-grid');
-const removeSelectedWidget = get('remove-widget');
+const widgetInspector = get('widget-inspector');
 const uniformWidgets = get('uniform-widgets');
 const addProfile = get('add-profile');
 const profileDialog = get('layout-profiles');
+get('placement-help-open').addEventListener('click', () => get('placement-help').showModal());
 let snapshot;
 let draft;
+let draftButtonBorder = 'default';
+let draftButtonTheme = 'default';
 let selected;
 let dragged;
 let busy = false;
 let previewUpdate;
 let selectedWidget = null;
 let widgetDrag;
+let actionPage;
+const draftHistory = [];
+let historyIndex = -1;
 
 const tab = () => draft.find((page) => page.id === selected);
-const dirty = () => Boolean(draft && snapshot) && JSON.stringify(draft) !== JSON.stringify(snapshot.pages);
+const dirty = () => Boolean(draft && snapshot) &&
+  (draftButtonBorder !== normalizeButtonBorder(snapshot.buttonBorder) ||
+    draftButtonTheme !== normalizeButtonTheme(snapshot.buttonTheme) || JSON.stringify(draft) !== JSON.stringify(snapshot.pages));
 const option = (text, value) => new Option(text, value);
 
 function message(text, error = false) {
@@ -73,13 +580,70 @@ function updateToolbar() {
   const layoutDirty = dirty();
   const weatherDirty = weatherLocationDirty();
   const hasChanges = layoutDirty || weatherDirty;
-  const cannotSave = busy || (layoutDirty && draft.some((page) => !page.title.trim()));
+  const cannotSave = busy || appearancePending() || (layoutDirty && draft.some((page) => !page.title.trim()));
   unsavedChanges.hidden = !hasChanges;
   save.disabled = cannotSave || !hasChanges;
   saveSettings.disabled = busy || !weatherDirty;
-  undo.disabled = busy || !snapshot?.canUndo || layoutDirty;
+  undo.disabled = busy || appearancePending() || !snapshot?.canUndo || layoutDirty;
   reset.disabled = busy || !snapshot;
+  if (draft && !appearancePending() && (historyIndex < 0 || !get('desktop-panel').hidden)) {
+    const state = JSON.stringify({ pages: draft, buttonBorder: draftButtonBorder, buttonTheme: draftButtonTheme });
+    if (draftHistory[historyIndex] !== state) {
+      draftHistory.splice(historyIndex + 1, draftHistory.length, state);
+      if (draftHistory.length > 51) draftHistory.shift();
+      historyIndex = draftHistory.length - 1;
+    }
+  }
+  draftUndo.disabled = busy || appearancePending() || historyIndex <= 0;
+  draftRedo.disabled = busy || appearancePending() || historyIndex >= draftHistory.length - 1;
 }
+
+function stepDraftHistory(offset) {
+  if ((offset < 0 ? draftUndo : draftRedo).disabled) return;
+  const { pages, buttonBorder, buttonTheme } = JSON.parse(draftHistory[historyIndex + offset]);
+  historyIndex += offset;
+  draft = pages;
+  draftButtonBorder = buttonBorder;
+  draftButtonTheme = buttonTheme;
+  if (!tab()) selected = pages[0].id;
+  selectedWidget = null;
+  pendingButtonSlot = undefined;
+  render();
+  message(offset < 0 ? 'Alteração desfeita no rascunho.' : 'Alteração refeita no rascunho.');
+}
+
+draftUndo.addEventListener('click', () => stepDraftHistory(-1));
+draftRedo.addEventListener('click', () => stepDraftHistory(1));
+get('desktop-panel').addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.altKey || !draft || event.target.closest('input, select, textarea, [contenteditable="true"]') ||
+      document.querySelector('dialog[open], #tab-actions:popover-open')) return;
+  const key = event.key.toLowerCase();
+  const modifier = event.ctrlKey || event.metaKey;
+  if (modifier && ['z', 'y'].includes(key)) {
+    event.preventDefault();
+    stepDraftHistory(key === 'y' || event.shiftKey ? 1 : -1);
+    return;
+  }
+  if (editor.dataset.mode !== 'edit') return;
+  if (modifier && key === 'f') {
+    event.preventDefault();
+    showWidgetPanel(1);
+    openWidgetsDrawer();
+    catalogSearch.focus();
+  } else if (selectedWidget && (key === 'escape' || key === 'delete' || (modifier && key === 'd'))) {
+    event.preventDefault();
+    const item = selectedWidget;
+    if (key === 'escape') {
+      selectedWidget = null;
+      renderGrid();
+      renderWidgetList();
+      focusGridWidget(item);
+    } else if (key === 'delete') {
+      removeWidget(item);
+      placementGrid.querySelector('.grid-widget-select, .grid-cell:not(:disabled)')?.focus();
+    } else duplicateWidget(item);
+  }
+});
 
 document.addEventListener('weather-location-draft', updateToolbar);
 
@@ -151,6 +715,7 @@ function renderTabs() {
     const choose = button(page.title || 'Sem nome', page.title || 'Sem nome', () => {
       selected = page.id;
       selectedWidget = null;
+      pendingButtonSlot = undefined;
       render();
     });
     choose.className = 'tab-select ghost';
@@ -158,6 +723,11 @@ function renderTabs() {
     label.textContent = choose.textContent;
     choose.innerHTML = shortcutIcon(tabIcons.get(page.id) ?? 'splitWindows', 'tab-icon');
     choose.append(label);
+    const count = document.createElement('small');
+    count.className = 'tab-count';
+    count.textContent = page.widgets.length;
+    count.setAttribute('aria-label', `${page.widgets.length} widgets`);
+    choose.append(count);
     if (selected === page.id) choose.setAttribute('aria-current', 'page');
     row.append(choose);
     if (editor.dataset.mode === 'edit') {
@@ -175,6 +745,19 @@ function renderTabs() {
       });
       row.append(handle);
       draggable(row, handle, draft, i);
+      const actions = button('⋯', 'Ações de ' + (page.title || 'aba'), () => {
+        if (tabActions.matches(':popover-open')) tabActions.hidePopover();
+        actionPage = page.id;
+        get('remove-tab').disabled = draft.length <= 1;
+        get('duplicate-tab').disabled = draft.length >= 10;
+        const rect = actions.getBoundingClientRect();
+        tabActions.style.left = Math.max(6, Math.min(innerWidth - 166, rect.left)) + 'px';
+        tabActions.showPopover();
+        tabActions.style.top = Math.max(6, Math.min(innerHeight - tabActions.offsetHeight - 6, rect.bottom + 4)) + 'px';
+        get('rename-tab').focus();
+      });
+      actions.setAttribute('aria-controls', 'tab-actions');
+      row.append(actions);
     }
     return row;
   }));
@@ -182,13 +765,22 @@ function renderTabs() {
 
 const noWidgetSpace = 'Sem espaço para o widget. Remova ou diminua um widget primeiro.';
 
-function largestFreeSlot(occupied, columns, rows) {
+function firstFreeSlot(occupied, columns, rows, { span: width, rows: height = 1 }, anchor) {
+  for (let row = anchor?.row ?? 1; row + height - 1 <= rows && (!anchor || row === anchor.row); row++) {
+    for (let column = anchor?.column ?? 1; column + width - 1 <= columns && (!anchor || column === anchor.column); column++) {
+      const slot = { row, column, width, height };
+      if (!occupied.some((other) => gridOverlaps(other, slot))) return slot;
+    }
+  }
+}
+
+function largestFreeSlot(occupied, columns, rows, anchor) {
   let best;
   for (let height = rows; height >= 1; height--) {
     for (let width = columns; width >= 1; width--) {
       if (best && width * height <= best.width * best.height) break;
-      for (let row = 1; row + height - 1 <= rows; row++) {
-        for (let column = 1; column + width - 1 <= columns; column++) {
+      for (let row = anchor?.row ?? 1; row + height - 1 <= rows && (!anchor || row === anchor.row); row++) {
+        for (let column = anchor?.column ?? 1; column + width - 1 <= columns && (!anchor || column === anchor.column); column++) {
           const candidate = { row, column, width, height };
           if (occupied.some(slot => gridOverlaps(slot, candidate))) continue;
           best = candidate;
@@ -201,14 +793,16 @@ function largestFreeSlot(occupied, columns, rows) {
   return best;
 }
 
-function fitNewWidget(page, item, useAvailableSize = false) {
+function fitNewWidget(page, item, useAvailableSize = false, anchor) {
   const { refined, visible } = editableGrid(page);
   const candidate = { ...item };
   delete candidate.position;
   const placements = layoutGrid(useAvailableSize ? visible : { ...visible, widgets: [...visible.widgets, candidate] });
   const requested = useAvailableSize ? undefined : placements.pop();
   const rows = visible.gridRows ?? gridRowCount(visible, placements);
-  const slot = useAvailableSize ? largestFreeSlot(placements, gridColumns(visible), rows)
+  const cols = gridColumns(visible);
+  const slot = useAvailableSize ? firstFreeSlot(placements, cols, rows, newWidget(item.key), anchor)
+      ?? largestFreeSlot(placements, cols, rows, anchor)
     : requested.row + requested.height - 1 <= rows ? requested : undefined;
   if (!slot) {
     message(noWidgetSpace, true);
@@ -324,6 +918,14 @@ function gridCellAt(event) {
 }
 
 function dropWidget(event) {
+  if (catalogDrag) {
+    event.preventDefault();
+    const key = catalogDrag;
+    catalogDrag = null;
+    pendingButtonSlot = { page: tab().id, coordinate: gridCellAt(event) };
+    catalogList.querySelector(`[data-key="${CSS.escape(key)}"]`)?.click();
+    return;
+  }
   if (!widgetDrag) return;
   event.preventDefault();
   const { item, rowOffset, columnOffset } = widgetDrag;
@@ -351,7 +953,7 @@ function focusGridWidget(item) {
   placementGrid.querySelectorAll('.grid-widget-select')[index]?.focus({ preventScroll: true });
 }
 
-function resizeHandle(tile, item, slot, cols, rows, label) {
+function resizeHandle(tile, item, slot, cols, rows, label, occupied) {
   const handle = button('', 'Redimensionar ' + label, () => {});
   handle.className = 'resize-handle';
   handle.title = 'Arraste para redimensionar ou use as setas';
@@ -388,6 +990,8 @@ function resizeHandle(tile, item, slot, cols, rows, label) {
       slot.width + Math.round((event.clientX - drag.x) / drag.cellWidth),
       slot.height + Math.round((event.clientY - drag.y) / drag.cellHeight),
     );
+    const collision = occupied.some((other) => other !== slot && gridOverlaps(other, { ...slot, ...drag.size }));
+    tile.dataset.resizeTarget = collision ? 'blocked' : 'available';
     tile.style.gridArea = `${slot.row} / ${slot.column} / span ${drag.size.height} / span ${drag.size.width}`;
   });
   handle.addEventListener('pointerup', () => {
@@ -395,12 +999,14 @@ function resizeHandle(tile, item, slot, cols, rows, label) {
     const { size } = drag;
     drag = null;
     delete tile.dataset.resizing;
+    delete tile.dataset.resizeTarget;
     commit(size);
   });
   handle.addEventListener('pointercancel', () => {
     if (!drag) return;
     drag = null;
     delete tile.dataset.resizing;
+    delete tile.dataset.resizeTarget;
     tile.style.gridArea = `${slot.row} / ${slot.column} / span ${slot.height} / span ${slot.width}`;
   });
   handle.addEventListener('keydown', (event) => {
@@ -415,7 +1021,6 @@ function resizeHandle(tile, item, slot, cols, rows, label) {
 function renderGrid() {
   if (editor.dataset.mode !== 'edit') return;
   const page = tab();
-  removeSelectedWidget.disabled = !page.widgets.includes(selectedWidget);
   const equalSize = page.id === 'apps';
   const { visible, items } = editableGrid(page);
   const cols = gridColumns(visible);
@@ -426,19 +1031,20 @@ function renderGrid() {
   const cells = Array.from({ length: rows * cols }, (_, i) => {
     const row = Math.floor(i / cols) + 1;
     const column = i % cols + 1;
-    const cell = button('', `Linha ${row}, coluna ${column}`, () => {
-      if (selectedWidget) placeWidget(selectedWidget, row, column);
-    });
+    const free = !slots.some((slot) => gridOverlaps(slot, { row, column, width: 1, height: 1 }));
+    const cell = button(free ? '+' : '', `Adicionar widget na linha ${row}, coluna ${column}`, () => {
+      pendingButtonSlot = { page: page.id, coordinate: { row, column } };
+      buttonsOnly = false;
+      catalogCategory = '';
+      catalogSearch.value = '';
+      renderCatalog();
+      showWidgetPanel(1);
+      openWidgetsDrawer();
+      catalogSearch.focus();
+    }, !free);
     cell.className = 'grid-cell';
-    cell.tabIndex = -1;
+    cell.tabIndex = free ? 0 : -1;
     cell.style.gridArea = `${row} / ${column}`;
-    cell.addEventListener('dragover', (event) => {
-      if (!widgetDrag) return;
-      event.preventDefault();
-      cell.dataset.target = '';
-    });
-    cell.addEventListener('dragleave', () => delete cell.dataset.target);
-    cell.addEventListener('drop', () => delete cell.dataset.target);
     return cell;
   });
   const tiles = slots.map((slot, i) => {
@@ -454,6 +1060,7 @@ function renderGrid() {
       selectedWidget = item;
       renderGrid();
       renderWidgetList();
+      widgetInspector.scrollIntoView({ block: 'nearest', container: 'nearest' });
       focusGridWidget(item);
     });
     tile.className = 'grid-widget';
@@ -461,20 +1068,36 @@ function renderGrid() {
     tile.style.gridArea = `${row} / ${column} / span ${height} / span ${width}`;
     tile.toggleAttribute('data-selected', selectedWidget === item);
     selectTile.className = 'grid-widget-select';
-    selectTile.setAttribute('aria-label', label + ' na grade');
+    selectTile.setAttribute('aria-label', `${label} na grade, linha ${row}, coluna ${column}, ${width} por ${height}`);
     const name = document.createElement('span');
     name.textContent = label;
     selectTile.append(widgetListIcon(CATALOG.get(item.key).widget), name);
     selectTile.setAttribute('aria-pressed', selectedWidget === item);
     selectTile.addEventListener('keydown', (event) => {
       const delta = arrowDirections[event.key];
-      if (!delta || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!delta || event.altKey || event.ctrlKey || event.metaKey || (equalSize && event.shiftKey)) return;
       event.preventDefault();
-      placeWidget(item, row + delta[1], column + delta[0]);
+      if (event.shiftKey) {
+        placeWidget(item, row, column, { width: Math.max(1, width + delta[0]), height: Math.max(1, height + delta[1]) });
+      } else placeWidget(item, row + delta[1], column + delta[0]);
       focusGridWidget(item);
     });
     tile.append(selectTile);
-    if (!equalSize) tile.append(resizeHandle(tile, item, slot, cols, Math.min(rows, GRID_ROWS), label));
+    if (selectedWidget === item && width >= 2 && height >= 2) {
+      const actions = document.createElement('div');
+      actions.className = 'grid-widget-actions';
+      actions.append(button('⧉', 'Duplicar ' + label, () => duplicateWidget(item), page.widgets.length >= 24),
+        button('×', 'Remover ' + label, () => removeWidget(item)));
+      const widget = CATALOG.get(item.key).widget;
+      if (supportsAppMonitor(widget) || widget.action === 'custom-shortcut') {
+        actions.prepend(button('⚙', 'Configurar ' + label, () => {
+          openWidgetsDrawer();
+          widgetInspector.querySelector('[aria-label^="Monitor de destino"], [aria-label="Nome do atalho"]')?.focus();
+        }));
+      }
+      tile.append(actions);
+    }
+    if (!equalSize) tile.append(resizeHandle(tile, item, slot, cols, Math.min(rows, GRID_ROWS), label, slots));
     tile.addEventListener('dragstart', (event) => {
       if (tile.hasAttribute('data-resizing')) {
         event.preventDefault();
@@ -494,9 +1117,37 @@ function renderGrid() {
     return tile;
   });
   placementGrid.replaceChildren(...cells, ...tiles);
+  let targetCell;
+  const clearTarget = () => {
+    if (targetCell) delete targetCell.dataset.target;
+    targetCell = null;
+  };
+  placementGrid.ondragover = (event) => {
+    if (!widgetDrag && !catalogDrag) return;
+    event.preventDefault();
+    const { row, column } = gridCellAt(event);
+    const cell = cells[(row - 1) * cols + column - 1];
+    if (!cell || cell === targetCell) return;
+    clearTarget();
+    targetCell = cell;
+    if (catalogDrag) {
+      cell.dataset.target = equalSize || !cell.disabled ? 'available' : 'blocked';
+    } else {
+      const index = items.indexOf(widgetDrag.item);
+      const canMove = equalSize || (index >= 0 && rows <= GRID_ROWS &&
+        moveGridWidget(slots, index, row - widgetDrag.rowOffset, column - widgetDrag.columnOffset, cols, rows));
+      cell.dataset.target = canMove ? 'available' : 'blocked';
+    }
+  };
+  placementGrid.ondragleave = (event) => {
+    if (!placementGrid.contains(event.relatedTarget)) clearTarget();
+  };
+  placementGrid.ondrop = clearTarget;
+  placementGrid.ondragend = clearTarget;
 }
 
 placementGrid.addEventListener('drop', dropWidget);
+let catalogDrag;
 
 function renderPreview() {
   if (editor.dataset.mode !== 'preview') return;
@@ -504,16 +1155,23 @@ function renderPreview() {
   previewUpdate = requestAnimationFrame(() => {
     if (draft) frame.contentWindow?.postMessage({
       type: 'layout-preview', pages: draft, selected, spotifyPlaylistsEnabled: snapshot.spotifyPlaylistsEnabled,
+      buttonBorder: draftButtonBorder,
+      buttonTheme: draftButtonTheme,
     }, location.origin);
   });
 }
 
 function sizePreview() {
-  // Resolução de 1080 × 2400 a 420 dpi do Android, aproximada em pixels CSS.
-  const [width, height] = orientation.value === 'portrait' ? [411, 914] : [914, 411];
+  const devices = { phone: [914, 411], compact: [740, 360], tablet: [1024, 768] };
+  const dimensions = devices[get('preview-device').value];
+  const [width, height] = get('preview-orientation').value === 'portrait' ? [...dimensions].reverse() : dimensions;
+  editor.style.setProperty('--device-ratio', width / height);
+  editor.style.setProperty('--device-width', width + 'px');
+  editor.style.setProperty('--device-height', height + 'px');
   const available = preview.clientWidth - 10;
   if (available <= 0) return;
-  const scale = Math.min(1, available / width, 500 / height);
+  const availableHeight = Math.max(160, get('preview-panel').clientHeight - 80);
+  const scale = get('preview-zoom').value === 'actual' ? 1 : Math.min(1, available / width, availableHeight / height);
   screen.style.width = width * scale + 'px';
   screen.style.height = height * scale + 'px';
   frame.style.width = width + 'px';
@@ -533,12 +1191,31 @@ function newWidget(key) {
 }
 
 function renderCatalog() {
-  const query = searchText(catalogSearch.value.trim());
-  const matches = [...CATALOG].filter(([, entry]) =>
-    searchText(`${entry.label} ${entry.section} ${entry.description}`).includes(query));
+  const terms = searchText(catalogSearch.value.trim()).split(/\s+/);
+  const entries = [...CATALOG].filter(([, entry]) => !buttonsOnly || entry.widget.type === 'button');
+  const categories = ['', ...new Set(entries.map(([, entry]) => entry.section))];
+  catalogCategories.replaceChildren(...categories.map((category) => {
+    const label = category || 'Todos';
+    const filter = button(label, label, () => {
+      catalogCategory = category;
+      renderCatalog();
+      catalogCategories.querySelector('[aria-pressed="true"]')?.focus();
+    });
+    filter.setAttribute('aria-pressed', String(category === catalogCategory));
+    return filter;
+  }));
+  const matches = entries.filter(([, entry]) => {
+    const aliases = { CPU: 'processador temperatura', GPU: 'placa de video graficos temperatura', RAM: 'memoria ddr', Rede: 'wifi internet upload download' };
+    const searchable = searchText(`${entry.label} ${entry.section} ${entry.description} ${aliases[entry.label] ?? ''}`);
+    return (!catalogCategory || entry.section === catalogCategory) && terms.every((term) => searchable.includes(term));
+  });
+  get('catalog-title').textContent = buttonsOnly ? 'Adicionar um botão' : 'Adicionar um widget';
+  showAllWidgets.hidden = !buttonsOnly;
+  catalogSearch.setAttribute('aria-label', buttonsOnly ? 'Pesquisar botões' : 'Pesquisar widgets');
+  catalogSearch.placeholder = buttonsOnly ? 'Pesquisar botões…' : `Pesquisar ${CATALOG.size} widgets…`;
   const full = tab().widgets.length >= 24;
   const count = matches.length === 1 ? '1 widget' : `${matches.length} widgets`;
-  catalogStatus.textContent = full ? 'Esta aba já tem 24 widgets.' : matches.length ? count : 'Nenhum widget encontrado.';
+  catalogStatus.textContent = full ? 'Esta aba já tem 24 widgets.' : matches.length ? `${count} de ${entries.length}` : 'Nenhum widget encontrado. Limpe a busca ou escolha outra categoria.';
   catalogList.replaceChildren(...matches.map(([key, entry]) => {
     const row = document.createElement('li');
     const add = button('', `Adicionar ${entry.label} · ${entry.section}`, () => {
@@ -547,34 +1224,40 @@ function renderCatalog() {
       const apps = page.id === 'apps';
       const item = { key, span: null };
       if (apps) applyAppsOrder(page, editableGrid(page).items);
-      else if (!fitNewWidget(page, item, true)) {
+      else if (!fitNewWidget(page, item, true, pendingButtonSlot?.page === page.id ? pendingButtonSlot.coordinate : undefined)) {
         catalogStatus.textContent = noWidgetSpace;
         return;
       }
       page.widgets.push(item);
+      pendingButtonSlot = undefined;
       selectedWidget = apps ? null : item;
       render();
+      const index = editableGrid(page).items.indexOf(item);
+      const tile = placementGrid.querySelectorAll('.grid-widget')[index];
+      if (tile && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        tile.animate([{ boxShadow: 'inset 0 0 0 2px var(--brand-accent)' }, { boxShadow: 'inset 0 0 0 0 transparent' }], 650);
+      }
+      cards.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
       const next = [...catalogList.querySelectorAll('button')].find((element) => element.dataset.key === key);
-      if (next && !next.disabled) next.focus({ preventScroll: true });
+      const shortcutName = buttonsOnly && entry.widget.action === 'custom-shortcut'
+        ? widgetInspector.querySelector('input[aria-label="Nome do atalho"]') : null;
+      if (shortcutName) shortcutName.focus();
+      else if (next && !next.disabled) next.focus({ preventScroll: true });
       else catalogSearch.focus();
       message(`${entry.label} adicionado à aba ${page.title || 'sem nome'}.`);
     }, full);
     add.className = 'catalog-item';
     add.dataset.key = key;
-    const icon = document.createElement('span');
-    icon.className = 'catalog-icon';
-    icon.setAttribute('aria-hidden', 'true');
-    if (entry.widget.logo) {
-      const image = document.createElement('img');
-      image.src = entry.widget.logo;
-      image.alt = '';
-      image.loading = 'lazy';
-      icon.append(image);
-    } else if (entry.widget.shortcutIcon || entry.widget.icon) {
-      icon.innerHTML = shortcutIcon(entry.widget.shortcutIcon ?? entry.widget.icon);
-    } else {
-      icon.textContent = ({ clock: '◷', meter: '▥', network: '↕', codexLimits: '◔', nowplaying: '♪', spotifyPlaylists: '♫', volumeDial: '◉', volumeSlider: '↔' })[entry.widget.type] ?? '□';
-    }
+    add.draggable = !full && !narrowLayout.matches;
+    add.addEventListener('dragstart', (event) => {
+      catalogDrag = key;
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('text/plain', key);
+    });
+    add.addEventListener('dragend', () => { catalogDrag = null; });
+    const icon = widgetListIcon(entry.widget);
+    icon.classList.add('catalog-thumbnail');
+    icon.dataset.type = entry.widget.type;
     const copy = document.createElement('span');
     const name = document.createElement('span');
     name.className = 'catalog-name';
@@ -583,18 +1266,30 @@ function renderCatalog() {
     description.className = 'catalog-description';
     description.textContent = entry.description;
     copy.append(name, description);
-    const section = document.createElement('span');
-    section.className = 'catalog-section';
-    section.textContent = entry.section;
-    add.append(icon, copy, section);
+    const details = document.createElement('small');
+    details.className = 'widget-dimensions';
+    const size = newWidget(key);
+    const suggested = tab().id === 'apps' ? 'Tamanho automático' : `Sugestão ${size.span} × ${size.rows ?? 1}`;
+    details.textContent = suggested + (tab().widgets.some((item) => item.key === key) ? ' · Já na aba' : '');
+    copy.append(details);
+    const plus = document.createElement('span');
+    plus.setAttribute('aria-hidden', 'true');
+    plus.textContent = '+';
+    add.append(icon, copy, plus);
     row.append(add);
     return row;
   }));
 }
 
 function render() {
+  const items = new Set(draft.flatMap((page) => page.widgets));
+  for (const item of pendingButtonStyles.keys()) {
+    if (!items.has(item)) pendingButtonStyles.delete(item);
+  }
+  for (const item of pendingAppLogos.keys()) {
+    if (!items.has(item)) pendingAppLogos.delete(item);
+  }
   const page = tab();
-  syncAudioOutputSettings();
   const equalSize = page.id === 'apps';
   tabTitle.textContent = page.title || 'Sem nome';
   title.value = page.title;
@@ -610,7 +1305,7 @@ function render() {
   renderPreview();
   renderGrid();
   if (editor.dataset.mode === 'edit') renderCatalog();
-  updateToolbar();
+  updateAppearancePending();
 }
 
 function widgetListIcon(widget) {
@@ -633,7 +1328,22 @@ function widgetListIcon(widget) {
 function renderWidgetList() {
   const page = tab();
   const equalSize = page.id === 'apps';
-  const cardsInOrder = equalSize ? appsOrder(page, editableGrid(page).items) : page.widgets;
+  const { visible, items } = editableGrid(page);
+  const positions = new Map(layoutGrid(visible).map((slot, index) => [items[index], slot]));
+  const cardsInOrder = [...positions.keys()].sort((first, second) => {
+    const a = positions.get(first);
+    const b = positions.get(second);
+    return a.row - b.row || a.column - b.column;
+  });
+  cardsInOrder.push(...page.widgets.filter((item) => !positions.has(item)));
+  get('widgets-empty').hidden = cardsInOrder.length > 0;
+  widgetInspector.replaceChildren();
+  if (!page.widgets.includes(selectedWidget)) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Selecione um widget na prévia para editar.';
+    widgetInspector.append(hint);
+  }
+  widgetInspector.hidden = false;
   cards.replaceChildren(...cardsInOrder.map((item) => {
     const row = document.createElement('li');
     const name = document.createElement('span');
@@ -643,22 +1353,67 @@ function renderWidgetList() {
       selectedWidget = item;
       renderWidgetList();
       renderGrid();
+      placementGrid.querySelector('.grid-widget[data-selected]')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
       cards.querySelector('[aria-pressed="true"]')?.focus();
     });
     choose.className = 'widget-list-select';
     choose.setAttribute('aria-pressed', String(selectedWidget === item));
     choose.setAttribute('aria-label', 'Selecionar ' + name.textContent);
-    choose.append(widgetListIcon(widget), name);
+    const copy = document.createElement('span');
+    const dimensions = document.createElement('small');
+    dimensions.className = 'widget-dimensions';
+    const slot = positions.get(item);
+    dimensions.textContent = slot ? `${slot.width} × ${slot.height} · Linha ${slot.row}, coluna ${slot.column}` : 'Indisponível na prévia';
+    copy.append(name, dimensions);
+    choose.append(widgetListIcon(widget), copy);
     row.append(choose);
     if (selectedWidget !== item) return row;
-    const widgetSettings = document.createElement('section');
-    widgetSettings.className = 'widget-settings';
-    row.append(widgetSettings);
     const settingsTitle = document.createElement('h3');
-    settingsTitle.textContent = 'Ajustes de ' + name.textContent;
+    settingsTitle.textContent = name.textContent;
+    const summary = dimensions.cloneNode(true);
     const controls = document.createElement('div');
     controls.className = 'widget-settings-controls';
-    widgetSettings.append(settingsTitle, controls);
+    settingsTitle.prepend(widgetListIcon(widget));
+    widgetInspector.append(settingsTitle, summary, controls);
+    const moveControls = document.createElement('div');
+    moveControls.className = 'inspector-move';
+    moveControls.setAttribute('role', 'group');
+    moveControls.setAttribute('aria-label', 'Mover na grade');
+    if (slot) {
+      for (const [label, columnOffset, rowOffset] of [['←', -1, 0], ['↑', 0, -1], ['↓', 0, 1], ['→', 1, 0]]) {
+        const direction = { '←': 'esquerda', '↑': 'cima', '↓': 'baixo', '→': 'direita' }[label];
+        moveControls.append(button(label, 'Mover para ' + direction, () => {
+          placeWidget(item, slot.row + rowOffset, slot.column + columnOffset);
+          widgetInspector.querySelector(`[aria-label="Mover para ${direction}"]`)?.focus();
+        }));
+      }
+      controls.append(moveControls);
+    }
+    if (slot && !equalSize) {
+      for (const [label, property, limit] of [
+        ['Largura', 'width', gridColumns(visible) - slot.column + 1],
+        ['Altura', 'height', gridRowCount(visible, layoutGrid(visible)) - slot.row + 1],
+      ]) {
+        const field = document.createElement('label');
+        field.textContent = label;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = 1;
+        input.max = limit;
+        input.value = slot[property];
+        input.addEventListener('change', () => {
+          if (!input.value || !input.checkValidity()) {
+            input.value = slot[property];
+            return;
+          }
+          placeWidget(item, slot.row, slot.column, { ...slot, [property]: input.valueAsNumber });
+          if (input.isConnected) input.value = slot[property];
+          else widgetInspector.querySelectorAll('input[type="number"]')[property === 'width' ? 0 : 1]?.focus();
+        });
+        field.append(input);
+        controls.append(field);
+      }
+    }
     const target = document.createElement('select');
     target.setAttribute('aria-label', 'Mover ' + name.textContent + ' para outra aba');
     target.append(option('Mover para…', ''));
@@ -683,6 +1438,8 @@ function renderWidgetList() {
       if (toApps) applyAppsOrder(destination, editableGrid(destination).items);
       page.widgets.splice(page.widgets.indexOf(item), 1);
       destination.widgets.push(moved);
+      if (pendingButtonStyles.has(item)) pendingButtonStyles.set(moved, pendingButtonStyles.get(item));
+      if (pendingAppLogos.has(item)) pendingAppLogos.set(moved, pendingAppLogos.get(item));
       selectedWidget = null;
       render();
     });
@@ -718,7 +1475,7 @@ function renderWidgetList() {
         item.custom = { label: nameInput.value, kind: kind.value, target: destination.value };
         name.textContent = nameInput.value || 'Atalho personalizado';
         choose.setAttribute('aria-label', 'Selecionar ' + name.textContent);
-        settingsTitle.textContent = 'Ajustes de ' + name.textContent;
+        settingsTitle.lastChild.textContent = name.textContent;
         renderGrid();
         updateToolbar();
       }
@@ -726,7 +1483,11 @@ function renderWidgetList() {
       for (const field of [nameInput, kind, destination]) field.addEventListener('input', update);
       controls.append(nameInput, kind, destination);
     }
-    controls.append(target, button('Remover', 'Remover ' + name.textContent, () => removeWidget(item)));
+    const remove = button('Remover', 'Remover ' + name.textContent, () => removeWidget(item));
+    remove.className = 'danger';
+    controls.append(target,
+      button('Duplicar', 'Duplicar ' + name.textContent, () => duplicateWidget(item), page.widgets.length >= 24),
+      remove);
     return row;
   }));
 }
@@ -741,7 +1502,23 @@ function removeWidget(item) {
   render();
 }
 
-removeSelectedWidget.addEventListener('click', () => removeWidget(selectedWidget));
+function duplicateWidget(item) {
+  const page = tab();
+  if (!page.widgets.includes(item) || page.widgets.length >= 24) return;
+  const copy = structuredClone(item);
+  delete copy.position;
+  if (page.id === 'apps') applyAppsOrder(page, editableGrid(page).items);
+  else if (!fitNewWidget(page, copy)) {
+    message(noWidgetSpace, true);
+    return;
+  }
+  page.widgets.push(copy);
+  if (pendingButtonStyles.has(item)) pendingButtonStyles.set(copy, { ...pendingButtonStyles.get(item) });
+  if (pendingAppLogos.has(item)) pendingAppLogos.set(copy, pendingAppLogos.get(item));
+  selectedWidget = copy;
+  render();
+  focusGridWidget(copy);
+}
 
 function switchMode(mode) {
   const editing = mode === 'edit';
@@ -749,8 +1526,9 @@ function switchMode(mode) {
   editMode.setAttribute('aria-pressed', editing);
   previewMode.setAttribute('aria-pressed', !editing);
   get('edit-panel').hidden = !editing;
+  widgetsDrawerOpen.hidden = !editing;
+  get('preview-grid-option').hidden = !editing;
   get('preview-panel').hidden = editing;
-  syncAudioOutputSettings();
   renderTabs();
   if (editing) {
     renderGrid();
@@ -760,36 +1538,45 @@ function switchMode(mode) {
     sizePreview();
     renderPreview();
   }
-  message(editing ? 'Arraste as abas pela alça para mudar a ordem.' : '');
+  message('');
 }
 
-function syncAudioOutputSettings() {
-  showAudioOutputSettings(editor.dataset.mode === 'edit' &&
-    tab().widgets.some(({ key }) => CATALOG.get(key).widget.action === 'switch-audio-output'));
-}
-
-function load(data) {
+function load(data, preserveHistory = false) {
+  if (!preserveHistory) {
+    draftHistory.length = 0;
+    historyIndex = -1;
+  }
+  clearPendingAppearance();
   snapshot = data;
   draft = structuredClone(data.pages);
+  draftButtonBorder = normalizeButtonBorder(data.buttonBorder);
+  draftButtonTheme = normalizeButtonTheme(data.buttonTheme);
   selectedWidget = null;
   if (!tab()) selected = draft[0].id;
   editor.hidden = false;
+  addButtonFromAppearance.disabled = false;
   render();
+  if (!buttonsSection.hidden) loadAppearanceSection();
 }
 
 async function apply(operation, notice) {
+  const onlyWeather = operation === 'save-settings';
   busy = true;
   editor.inert = true;
   settings.inert = true;
   updateToolbar();
-  message('Salvando alterações…');
+  if (onlyWeather) saveSettings.textContent = 'Salvando…';
+  else message('Salvando alterações…');
   let layoutSaved = false;
   try {
     if (operation !== 'save-settings' && (operation !== 'save' || dirty())) {
       const response = await fetch('/api/layout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation, revision: snapshot.revision, pages: operation === 'save' ? draft : undefined }),
+        body: JSON.stringify({
+          operation, revision: snapshot.revision,
+          ...(operation === 'save' ? { pages: draft, buttonBorder: draftButtonBorder, buttonTheme: draftButtonTheme } : {}),
+        }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message);
@@ -800,14 +1587,17 @@ async function apply(operation, notice) {
       try {
         await saveWeatherLocation();
       } catch {
-        get('weather-status').textContent = 'Não foi possível salvar a cidade. Tente novamente.';
+        const weatherStatus = get('weather-status');
+        weatherStatus.textContent = 'Não foi possível salvar a cidade. Tente novamente.';
+        weatherStatus.setAttribute('data-error', '');
         throw new Error(layoutSaved ? 'Layout salvo. Não foi possível salvar a cidade. Tente novamente.' : 'Não foi possível salvar a cidade. Tente novamente.');
       }
     }
-    message(notice);
+    if (!onlyWeather) message(notice);
   } catch (error) {
-    message(error.message || 'Não foi possível aplicar o layout.', true);
+    if (!onlyWeather) message(error.message || 'Não foi possível aplicar o layout.', true);
   } finally {
+    if (onlyWeather) saveSettings.textContent = 'Salvar cidade';
     busy = false;
     editor.inert = false;
     settings.inert = false;
@@ -822,19 +1612,87 @@ title.addEventListener('input', () => {
   renderPreview();
   updateToolbar();
 });
+function renameTab() {
+  tabNameField.hidden = false;
+  tabTitle.hidden = true;
+  title.select();
+  title.focus();
+}
+tabTitle.addEventListener('click', renameTab);
+title.addEventListener('blur', () => {
+  tabNameField.hidden = true;
+  tabTitle.hidden = false;
+});
+title.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== 'Escape') return;
+  event.preventDefault();
+  title.blur();
+  tabTitle.focus();
+});
+get('rename-tab').addEventListener('click', () => {
+  tabActions.hidePopover();
+  selected = actionPage;
+  selectedWidget = null;
+  render();
+  renameTab();
+});
+get('duplicate-tab').addEventListener('click', () => {
+  if (draft.length >= 10) return;
+  const source = draft.find((page) => page.id === actionPage);
+  const copy = structuredClone(source);
+  copy.id = crypto.randomUUID();
+  copy.title = (source.title.slice(0, 24) + ' (cópia)').trim();
+  draft.splice(draft.indexOf(source) + 1, 0, copy);
+  tabActions.hidePopover();
+  selected = copy.id;
+  selectedWidget = null;
+  render();
+  tabTitle.focus();
+});
 editMode.addEventListener('click', () => switchMode('edit'));
 previewMode.addEventListener('click', () => switchMode('preview'));
 new ResizeObserver(sizePreview).observe(preview);
-orientation.addEventListener('change', sizePreview);
+new ResizeObserver(sizePreview).observe(get('preview-panel'));
+for (const control of ['preview-device', 'preview-orientation', 'preview-zoom']) {
+  get(control).addEventListener('change', sizePreview);
+}
+get('preview-grid-visibility').addEventListener('change', (event) => {
+  placementGrid.toggleAttribute('data-hide-grid', !event.target.checked);
+});
 frame.addEventListener('load', renderPreview);
-catalogSearch.placeholder = `Pesquisar ${CATALOG.size} widgets…`;
 catalogSearch.addEventListener('input', renderCatalog);
+function openButtonCatalog(page, coordinate) {
+  pendingButtonSlot = coordinate ? { page: page.id, coordinate } : undefined;
+  if (selected !== page.id) {
+    selected = page.id;
+    selectedWidget = null;
+  }
+  buttonsOnly = true;
+  catalogCategory = '';
+  catalogSearch.value = '';
+  showSection('desktop-panel');
+  switchMode('edit');
+  render();
+  showWidgetPanel(1);
+  openWidgetsDrawer();
+  catalogSearch.focus();
+}
+addButtonFromAppearance.addEventListener('click', () => {
+  openButtonCatalog(draft.find(({ id }) => id === buttonsPage.value) ?? tab());
+});
+showAllWidgets.addEventListener('click', () => {
+  pendingButtonSlot = undefined;
+  buttonsOnly = false;
+  catalogCategory = '';
+  renderCatalog();
+  catalogSearch.focus({ preventScroll: true });
+});
 get('add-tab').addEventListener('click', () => {
   selected = crypto.randomUUID();
   selectedWidget = null;
   draft.push({ id: selected, title: 'Nova aba', cols: null, widgets: [] });
   render();
-  title.select();
+  renameTab();
 });
 addProfile.addEventListener('click', () => {
   profileDialog.returnValue = '';
@@ -842,7 +1700,7 @@ addProfile.addEventListener('click', () => {
 });
 profileDialog.addEventListener('close', () => {
   const profile = profileDialog.returnValue;
-  if (draft.length >= 10 || (profile !== 'jogo' && profile !== 'filme')) return;
+  if (draft.length >= 10 || !['jogo', 'filme', 'trabalho'].includes(profile)) return;
   selected = crypto.randomUUID();
   selectedWidget = null;
   const page = createProfilePage(profile, selected);
@@ -852,11 +1710,17 @@ profileDialog.addEventListener('close', () => {
   message(`Aba ${page.title} adicionada à prévia. Salve para aplicar ao painel.`);
 });
 get('remove-tab').addEventListener('click', () => {
-  const i = draft.indexOf(tab());
+  const i = draft.findIndex((page) => page.id === actionPage);
+  if (i < 0 || draft.length <= 1 || !confirm(`Remover a aba “${draft[i].title}”?`)) return;
+  tabActions.hidePopover();
+  const wasSelected = selected === actionPage;
   draft.splice(i, 1);
-  selected = draft[Math.min(i, draft.length - 1)].id;
-  selectedWidget = null;
+  if (wasSelected) {
+    selected = draft[Math.min(i, draft.length - 1)].id;
+    selectedWidget = null;
+  }
   render();
+  tabTitle.focus();
 });
 uniformWidgets.addEventListener('click', () => {
   const page = tab();
@@ -879,7 +1743,8 @@ save.addEventListener('click', () => apply('save', 'Alterações salvas. Os pain
 saveSettings.addEventListener('click', () => apply('save-settings', 'Cidade salva. Os painéis conectados serão atualizados.'));
 get('export-layout').addEventListener('click', () => {
   if (!draft) return;
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ pages: draft }, null, 2)], { type: 'application/json' }));
+  const layout = { pages: draft, buttonBorder: draftButtonBorder, buttonTheme: draftButtonTheme };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(layout, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = 'deskdeck-layout.json';
@@ -894,16 +1759,16 @@ layoutFile.addEventListener('change', async () => {
   if (!file || !snapshot || busy) return;
   try {
     if (file.size > 96 * 1024) throw new Error('Arquivo de layout muito grande.');
-    const { pages } = JSON.parse(await file.text());
+    const { pages, buttonBorder, buttonTheme } = JSON.parse(await file.text());
     const response = await fetch('/api/layout', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operation: 'import-preview', pages }),
+      body: JSON.stringify({ operation: 'import-preview', pages, buttonBorder, buttonTheme }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.message);
-    if (dirty() && !confirm('Substituir o rascunho atual pelo layout importado?')) return;
+    if ((dirty() || appearancePending()) && !confirm('Substituir o rascunho atual pelo layout importado?')) return;
     const base = snapshot;
-    load({ ...base, pages: result.pages });
+    load({ ...base, pages: result.pages, buttonBorder: result.buttonBorder, buttonTheme: result.buttonTheme }, true);
     // O layout original continua sendo a referência até o usuário salvar.
     snapshot = base;
     updateToolbar();
@@ -929,11 +1794,11 @@ updateUsbStatus();
 setInterval(updateUsbStatus, 5000);
 undo.addEventListener('click', () => apply('undo', 'Layout anterior restaurado.'));
 reset.addEventListener('click', () => {
-  if (dirty() && !confirm('Descartar as alterações desta edição e restaurar o layout padrão?')) return;
+  if ((dirty() || appearancePending()) && !confirm('Descartar as alterações desta edição e restaurar o layout padrão?')) return;
   apply('default', 'Layout padrão restaurado.');
 });
 window.addEventListener('beforeunload', (event) => {
-  if (!dirty() && !weatherLocationDirty()) return;
+  if (!dirty() && !appearancePending() && !weatherLocationDirty()) return;
   event.preventDefault();
   event.returnValue = '';
 });
@@ -942,6 +1807,7 @@ try {
   const response = await fetch('/api/layout');
   if (!response.ok) throw new Error();
   load(await response.json());
+  frame.src = '/?preview=editor';
   message('');
 } catch {
   message('O editor precisa do servidor DeskDeck em execução. Reinicie o servidor e recarregue esta página.', true);

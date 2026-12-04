@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #0b0d10;
   --card: #15191f;
   --line: #262d37;
@@ -52,6 +52,8 @@
 .deck-picker-options small { display: block; margin-block-start: 2px; color: var(--muted); }
 .deck-picker form { display: flex; justify-content: flex-end; }
 .deck-picker form button { padding-inline: 1em; }
+#shutdown-confirm p { margin-block: .6rem 1rem; color: var(--muted); }
+#shutdown-confirm form { gap: .5rem; }
 #split-windows {
   width: min(25rem, calc(100% - 1.25rem));
   max-height: calc(100% - 1.25rem);
@@ -188,8 +190,7 @@ html, body {
 }
 
 .rotate-notice { display: none; }
-@media (orientation: portrait) and (max-width: 767px) and (pointer: coarse) and (display-mode: standalone),
-       (orientation: portrait) and (max-width: 767px) and (pointer: coarse) and (display-mode: fullscreen) {
+@media (orientation: portrait) and (max-width: 767px) and (pointer: coarse) {
   body:not(.layout-preview) #app { visibility: hidden; }
   body:not(.layout-preview) .rotate-notice {
     position: fixed;
@@ -293,6 +294,12 @@ html, body {
 }
 
 .layout-preview { font-variant-numeric: tabular-nums; }
+[data-editor-button][aria-current="true"] { outline: 3px solid #fbbf24; outline-offset: -4px; }
+[data-editor-button][data-small-touch]::after { content: "!"; position: absolute; inset: 2px 4px auto auto; color: #fbbf24; font-weight: 700; }
+[data-editor-personalized]::before { content: ""; position: absolute; inset: 6px auto auto 6px; width: 7px; height: 7px; border-radius: 50%; background: #fbbf24; }
+[data-editor-button] { position: relative; }
+.preview-add-slot { min-width: 0; min-height: 0; padding: 0; border: 1px dashed #969eab; border-radius: 8px; background: #ffffff0a; color: #edf2f7; font: inherit; cursor: pointer; }
+.preview-add-slot:focus-visible, .preview-add-slot:hover { outline: 2px solid #fbbf24; outline-offset: -2px; }
 .big { font-size: clamp(1.35rem, 6vmin, 3rem); font-weight: 600; font-variant-numeric: tabular-nums; }
 .small { font-size: .78rem; color: var(--muted); }
 .card[data-widget="clock"] {
@@ -474,7 +481,7 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-[data-widget="spotifyPlaylists"] { justify-content: flex-start; gap: 10px; }
+[data-widget="spotifyPlaylists"] { justify-content: flex-start; gap: 10px; container: playlists / inline-size; }
 .playlist-header, .playlist-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .playlist-controls[hidden] { display: none; }
 .playlist-header { justify-content: space-between; }
@@ -496,8 +503,37 @@ html, body {
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.playlist-cover { flex: 0 0 36px; height: 36px; background: var(--line); border-radius: 4px; }
-.playlist-cover img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+.playlist-item:has(.playlist-cover) {
+  min-width: 0;
+  min-height: 48px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 94%, #1ed760);
+  font-weight: 650;
+}
+.playlist-item:has(.playlist-cover):is(:hover, :focus-visible, :active) {
+  border-color: #1ed760;
+  background: color-mix(in srgb, var(--bg) 86%, #1ed760);
+}
+.playlist-cover {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #244a38, #182822);
+}
+.playlist-cover:not(:has(img))::before {
+  content: "♫" / "";
+  color: #88e5aa;
+  font-size: 1.15em;
+}
+.playlist-cover img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+@container playlists (min-width: 440px) {
+  .playlist-list:has(.playlist-cover) { gap: 8px; }
+  .playlist-item:has(.playlist-cover) { gap: 12px; padding: 7px; }
+  .playlist-cover { flex-basis: 64px; height: 64px; }
+}
 .playlist-controls button { padding: 0 12px; font-size: .81rem; }
 .playlist-controls [data-action="connect"] { color: var(--accent); }
 
@@ -526,12 +562,9 @@ html, body {
 .connection { display: flex; align-items: center; gap: .5em; font-size: .8rem; }
 .connection-transport {
   flex: none;
-  padding: .08em .55em;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-weight: 650;
-  white-space: nowrap;
+  color: var(--muted);
 }
+.connection-glyph { display: block; width: 1.35em; height: 1.35em; }
 .connection::before {
   content: "";
   width: .45em;
@@ -899,6 +932,9 @@ html, body {
 .btn[data-app]:hover,
 .btn[data-app]:active { border-color: var(--brand-border); background: var(--brand-surface); }
 .btn[data-app] .small:empty { display: none; }
+.btn[data-app][data-logo-only] { justify-content: center; }
+.btn[data-logo-only] .btn-label,
+.btn[data-logo-only]:not([data-feedback]) .small { display: none; }
 .btn[data-shortcut-icon] {
   --shortcut-accent: #88d9f5;
   --shortcut-edge: var(--accent-edge);
@@ -932,6 +968,22 @@ html, body {
   color: var(--shortcut-accent);
 }
 .shortcut-icon :is(.mute-slash, .night-light-slash) { display: none; }
+.btn[data-button-label="none"] .btn-label { display: none; }
+.btn[data-button-label="aside"] { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+.btn[data-button-label] .shortcut-icon {
+  width: min(var(--button-icon-size, clamp(24px, 8vmin, 46px)), 100%);
+  color: var(--button-custom-accent, var(--shortcut-accent));
+}
+.btn[data-button-label] {
+  border-color: var(--button-custom-accent, var(--shortcut-edge));
+}
+[data-deck-button-border="soft"] #pages [data-widget="button"] { border-radius: 24px; }
+[data-deck-button-border="square"] #pages [data-widget="button"] { border-radius: 0; }
+[data-deck-button-border="outline"] #pages [data-widget="button"] { border-width: 2px; }
+[data-deck-button-border="outline"] #pages [data-widget="button"]:not([data-feedback]) {
+  border-color: var(--button-custom-accent, var(--brand-border, var(--shortcut-accent, currentColor)));
+}
+[data-deck-button-border="borderless"] #pages [data-widget="button"]:not([data-feedback]) { border-color: transparent; }
 [data-muted="true"] .shortcut-icon .mute-slash,
 [data-night-light="off"] .shortcut-icon .night-light-slash { display: block; }
 

@@ -47,6 +47,7 @@ $configFile = Join-Path $data 'config.json'
 $programs = [Environment]::GetFolderPath('Programs', 'DoNotVerify')
 $startup = [Environment]::GetFolderPath('Startup', 'DoNotVerify')
 $openLink = Join-Path $programs 'Abrir Desk Deck.lnk'
+$editorLink = Join-Path $programs 'Abrir Editor do Desk Deck.lnk'
 $stopLink = Join-Path $programs 'Parar Desk Deck.lnk'
 $startupLink = Join-Path $startup 'Desk Deck.lnk'
 
@@ -80,7 +81,12 @@ function Open-DeskDeckBrowser([string]$Page) {
     $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
     $stream.Dispose()
     try {
-        Start-Process ('http://127.0.0.1:3000' + $Page + '#deskdeck-open=' + $ticket)
+        $url = 'http://127.0.0.1:3000' + $Page + '#deskdeck-open=' + $ticket
+        if ($Page -eq '/editor') {
+            & (Join-Path $AppDirectory 'server\open-editor.ps1') -Url $url
+        } else {
+            Start-Process $url
+        }
     } catch {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
         throw
@@ -263,7 +269,7 @@ function Remove-DeskDeck {
     }
     if (Test-Path -LiteralPath $app) { & $control -Action Stop -AppDirectory $app -DataDirectory $data }
     Remove-OwnedDirectory $root 'app'
-    foreach ($file in @($controlPath, $openLink, $stopLink, $startupLink)) { Remove-IfPresent $file }
+    foreach ($file in @($controlPath, $openLink, $editorLink, $stopLink, $startupLink)) { Remove-IfPresent $file }
     if ($Purge) {
         if ($data -ieq $defaultData) {
             Remove-OwnedDirectory $env:APPDATA 'DeskDeck'
@@ -278,6 +284,27 @@ function Remove-DeskDeck {
         }
         # Evita importar de novo a copia dos tokens da versao antiga.
         Remove-SpotifyTokens (Join-Path $root 'Spotify')
+        $legacySpotify = Join-Path $root 'Spotify'
+        if ((Test-Path -LiteralPath $legacySpotify -PathType Container) -and
+            -not (Get-ChildItem -LiteralPath $legacySpotify -Force | Select-Object -First 1)) {
+            Remove-OwnedDirectory $root 'Spotify'
+        }
+        $ownedAdb = Join-Path $toolsPath 'adb.exe'
+        if ((Test-Path -LiteralPath $toolsPath) -and
+            ((Get-Item -LiteralPath $toolsPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Pasta inesperada: $toolsPath"
+        }
+        Get-Process -Name adb -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -ieq $ownedAdb } |
+            ForEach-Object {
+                Stop-Process -InputObject $_
+                if (-not $_.WaitForExit(5000)) { throw 'O ADB do Desk Deck demorou para parar.' }
+            }
+        Remove-OwnedDirectory $root 'platform-tools'
+    }
+    if ((Test-Path -LiteralPath $root -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath $root -Force | Select-Object -First 1)) {
+        Remove-OwnedDirectory (Split-Path -Parent $root) (Split-Path -Leaf $root)
     }
     Write-Host 'Desinstalacao concluida.'
 }
@@ -411,6 +438,7 @@ function Install-DeskDeck {
         Save-AdbPath $config $adb $id $androidInstalled
         [IO.File]::WriteAllText($controlPath, $controlSource, [Text.Encoding]::ASCII)
         Set-Shortcut $openLink 'Open'
+        Set-Shortcut $editorLink 'OpenEditor'
         Set-Shortcut $stopLink 'Stop'
         if ($startWithWindows) { Set-Shortcut $startupLink 'Start' }
         else { Remove-IfPresent $startupLink }

@@ -2,11 +2,22 @@ const search = document.querySelector('#weather-search');
 const save = document.querySelector('#weather-save');
 const results = document.querySelector('#weather-results');
 const status = document.querySelector('#weather-status');
+const current = document.querySelector('#weather-current');
 const query = document.querySelector('#weather-city');
 const locationEndpoint = '/api/weather-location';
 let cities = [];
 let savedCity;
 let pendingCity;
+
+function renderCurrentCity() {
+  current.textContent = savedCity?.name ?? '';
+  current.hidden = !current.textContent;
+}
+
+function showStatus(text, error = false) {
+  status.textContent = text;
+  status.toggleAttribute('data-error', error);
+}
 
 function selectCity(city) {
   pendingCity = city;
@@ -25,27 +36,52 @@ async function request(url, options) {
 
 search.addEventListener('submit', async (event) => {
   event.preventDefault();
+  const name = query.value.trim();
   save.hidden = true;
   selectCity(undefined);
+  if (name.length < 3) {
+    showStatus('Digite pelo menos três caracteres para buscar uma cidade.', true);
+    query.focus();
+    return;
+  }
   const button = event.submitter;
   button.disabled = true;
+  button.textContent = 'Buscando…';
   try {
-    status.textContent = 'Buscando cidades…';
-    const params = new URLSearchParams({ name: query.value.trim(), language: 'pt', count: '10' });
+    showStatus('Buscando cidades…');
+    const params = new URLSearchParams({ name, language: 'pt', count: '10' });
     const data = await request('https://geocoding-api.open-meteo.com/v1/search?' + params);
     cities = (data.results ?? []).map(({ name, admin1, country, latitude, longitude }) => ({
       name: [...new Set([name, admin1, country].filter(Boolean))].join(', '), latitude, longitude,
     }));
-    results.replaceChildren(...cities.map((city, index) => new Option(city.name, index)));
+    results.replaceChildren(...cities.map((city, index) => {
+      const label = document.createElement('label');
+      label.className = 'weather-result';
+      const choice = document.createElement('input');
+      choice.type = 'radio';
+      choice.name = 'weather-result';
+      choice.value = index;
+      const name = document.createElement('span');
+      name.textContent = city.name;
+      label.append(choice, name);
+      return label;
+    }));
     save.hidden = cities.length === 0;
-    selectCity(cities[results.selectedIndex]);
-    status.textContent = cities.length ? 'Escolha a cidade e salve as alterações.' : 'Nenhuma cidade encontrada.';
+    showStatus(cities.length ? 'Selecione uma cidade para salvar.' : 'Nenhuma cidade encontrada.');
   } catch {
-    status.textContent = 'Não foi possível buscar cidades. Verifique a conexão e tente novamente.';
-  } finally { button.disabled = false; }
+    showStatus('Não foi possível buscar a cidade. Verifique a conexão e tente novamente.', true);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Buscar';
+  }
 });
 
-results.addEventListener('change', () => selectCity(cities[results.selectedIndex]));
+results.addEventListener('change', ({ target }) => {
+  if (target.name !== 'weather-result') return;
+  const city = cities[Number(target.value)];
+  selectCity(city);
+  showStatus(weatherLocationDirty() ? `Selecionada: ${city.name}.` : 'Esta cidade já está configurada.');
+});
 
 export async function saveWeatherLocation() {
   const selected = pendingCity;
@@ -53,9 +89,10 @@ export async function saveWeatherLocation() {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(selected),
   });
   savedCity = city;
+  renderCurrentCity();
   if (pendingCity === selected) {
     selectCity(undefined);
-    status.textContent = `${city.name} salva.`;
+    showStatus(`Cidade salva: ${city.name}.`);
     save.hidden = true;
   }
   return city;
@@ -65,9 +102,10 @@ export async function loadWeatherLocation() {
   try {
     const city = await request(locationEndpoint);
     savedCity = city;
+    renderCurrentCity();
     document.dispatchEvent(new Event('weather-location-draft'));
-    if (status.textContent === 'Carregando cidade…') status.textContent = city?.name ?? 'Nenhuma cidade configurada.';
+    if (status.textContent === 'Carregando cidade…') showStatus(city ? '' : 'Busque uma cidade para ativar o widget de clima.');
   } catch {
-    if (status.textContent === 'Carregando cidade…') status.textContent = 'Não foi possível carregar a cidade.';
+    if (status.textContent === 'Carregando cidade…') showStatus('Não foi possível carregar a cidade.', true);
   }
 }

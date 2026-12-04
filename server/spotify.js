@@ -140,11 +140,11 @@ function trackFrom(entry) {
   };
 }
 
-function route(method, handle, { callback = false, serial = true, requiresConfiguration = true } = {}) {
+function route(method, handle, { callback = false, serial = true, requiresConfiguration = true, panel = false } = {}) {
   return (req, res) => {
     if (requiresConfiguration && !spotifyPlaylistsEnabled) return json(res, 404, { enabled: false });
     const host = req.headers.host;
-    if (host !== '127.0.0.1:3000' && host !== 'localhost:3000') {
+    if (!panel && host !== '127.0.0.1:3000' && host !== 'localhost:3000') {
       return json(res, 403, { message: 'Acesse pelo endereço local do DeskDeck.' });
     }
     const origin = 'http://' + host;
@@ -281,7 +281,7 @@ export const spotifyRoutes = {
       nextOffset: data.next && offset + pageSize <= 100000 ? offset + pageSize : null,
       previousOffset: offset > 0 ? Math.max(0, offset - pageSize) : null,
     });
-  }),
+  }, { panel: true }),
 
   '/api/spotify/cover': route('GET', async (res, params) => {
     const id = params.get('id');
@@ -298,7 +298,7 @@ export const spotifyRoutes = {
       'X-Content-Type-Options': 'nosniff',
     });
     res.end(image);
-  }, { serial: false }),
+  }, { serial: false, panel: true }),
 
   '/api/spotify/tracks': route('GET', async (res, params) => {
     const id = params.get('id');
@@ -323,7 +323,7 @@ export const spotifyRoutes = {
       nextOffset: data.next && offset + pageSize <= 100000 ? offset + pageSize : null,
       previousOffset: offset > 0 ? Math.max(0, offset - pageSize) : null,
     });
-  }),
+  }, { panel: true }),
 
   '/api/spotify/play': route('POST', async (res, params) => {
     const id = params.get('id');
@@ -361,7 +361,7 @@ export const spotifyRoutes = {
     if (play.status === 404) return json(res, 409, { message: 'O computador ficou indisponível no Spotify. Abra o Spotify no PC e tente novamente.' });
     if (!play.ok) throw new Error('Não foi possível iniciar a reprodução.');
     json(res, 200, { message: 'Reprodução iniciada no Spotify do computador.' });
-  }),
+  }, { panel: true }),
 
   '/api/spotify/open': route('POST', async (res, params) => {
     const id = params.get('id');
@@ -370,7 +370,7 @@ export const spotifyRoutes = {
     }
     await runPowerShell(`Start-Process 'spotify:playlist:${id}'`);
     json(res, 200, { message: 'Playlist enviada ao Spotify do PC.' });
-  }),
+  }, { panel: true }),
 
   '/api/spotify/disconnect': route('POST', async (res) => {
     authorization = undefined;

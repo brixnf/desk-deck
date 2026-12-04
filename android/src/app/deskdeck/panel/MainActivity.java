@@ -8,6 +8,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebResourceError;
@@ -20,12 +22,27 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.view.Gravity;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private static final String PANEL = "http://127.0.0.1:3000/";
+    private static final int CONNECTION_CHECK_INTERVAL = 2500;
+    private static final int CONNECTION_TIMEOUT = 950;
     private WebView web;
     private LinearLayout offline;
     private String panel = PANEL;
+    private final Handler connectionHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService connectionWorker = Executors.newSingleThreadExecutor();
+    private final Runnable connectionCheck = this::checkUsbFallback;
+    private boolean resumed;
+    private boolean checkingConnection;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -145,6 +162,70 @@ public final class MainActivity extends Activity {
         loadPanel();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        scheduleConnectionCheck(0);
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        connectionHandler.removeCallbacks(connectionCheck);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        connectionHandler.removeCallbacks(connectionCheck);
+        connectionWorker.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void scheduleConnectionCheck(int delay) {
+        connectionHandler.removeCallbacks(connectionCheck);
+        if (resumed && !PANEL.equals(panel) && !checkingConnection) {
+            connectionHandler.postDelayed(connectionCheck, delay);
+        }
+    }
+
+    private void checkUsbFallback() {
+        if (!resumed || PANEL.equals(panel) || checkingConnection) return;
+        final String wifiPanel = panel;
+        checkingConnection = true;
+        connectionWorker.execute(() -> {
+            boolean usbAvailable = !isPanelReady(wifiPanel) && isPanelReady(PANEL);
+            connectionHandler.post(() -> {
+                if (isDestroyed()) return;
+                checkingConnection = false;
+                if (!resumed) return;
+                if (usbAvailable && wifiPanel.equals(panel)) {
+                    panel = PANEL;
+                    loadPanel();
+                } else {
+                    scheduleConnectionCheck(CONNECTION_CHECK_INTERVAL);
+                }
+            });
+        });
+    }
+
+    private static boolean isPanelReady(String address) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(address + "api/health").openConnection(Proxy.NO_PROXY);
+            connection.setConnectTimeout(CONNECTION_TIMEOUT);
+            connection.setReadTimeout(CONNECTION_TIMEOUT);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return false;
+            try (BufferedReader reply = new BufferedReader(new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                return "{\"ready\":true}".equals(reply.readLine());
+            }
+        } catch (IOException error) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) getWindow().getDecorView().setSystemUiVisibility(
@@ -157,6 +238,7 @@ public final class MainActivity extends Activity {
         offline.setVisibility(View.GONE);
         web.setVisibility(View.VISIBLE);
         web.loadUrl(panel);
+        scheduleConnectionCheck(0);
     }
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
