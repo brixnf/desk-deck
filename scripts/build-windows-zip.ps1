@@ -52,6 +52,17 @@ try {
     foreach ($name in @('server', 'public', 'package.json', 'package-lock.json')) {
         Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage -Recurse
     }
+    # Os cartões de Apps recebem os ícones do PC ou dos sites pelo servidor local.
+    foreach ($name in @('spotify', 'discord', 'youtube', 'twitch', 'crunchyroll', 'netflix', 'soundcloud', 'disney-plus', 'hbo-max')) {
+        $bundledLogo = Join-Path $stage "public\app-$name.svg"
+        if (Test-Path -LiteralPath $bundledLogo -PathType Leaf) {
+            Remove-Item -LiteralPath $bundledLogo
+        }
+    }
+    $settingsLogo = Join-Path $stage 'public\app-settings.png'
+    if (Test-Path -LiteralPath $settingsLogo -PathType Leaf) {
+        Remove-Item -LiteralPath $settingsLogo
+    }
     $privateFiles = @(Get-ChildItem -LiteralPath $stage -File -Recurse -Force |
         Where-Object {
             $_.Name -match '^(?:\.env(?:\..*)?|config\.json|pareamento\.txt|adbkey(?:\.pub)?)$' -or

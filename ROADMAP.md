@@ -29,6 +29,10 @@ A página Mídia mostra o que está tocando no PC e oferece controles de reprodu
 
 ## Aparência de botões e atalhos no editor
 
+- **Imagem própria como ícone.** Adiada a pedido do usuário. Em uma fase futura, permitir importar PNG, JPG ou SVG, com recorte quadrado, limite de tamanho, otimização local e sanitização ou conversão segura de SVG. A Fase 2 segue para a personalização dos botões de Apps.
+
+- Após concluir as fases do refinamento do editor, compactar o seletor de ícones. Usar uma faixa de categorias com ícones e nomes acessíveis acima da busca e uma grade densa com rolagem interna. A referência é a organização do seletor de emojis do WhatsApp, com o visual próprio do DeskDeck.
+
 Manter o visual atual como padrão inicial. Em uma versão futura do editor, criar uma janela para personalizar a aparência de cada botão ou atalho. Opções para avaliar incluem ícone, cor de destaque e posição do rótulo. A ação associada ao botão segue independente da aparência.
 
 Referência indicada para a janela de personalização: [vídeo no YouTube, de 5:53 a aproximadamente 9:50](https://www.youtube.com/watch?v=VEIT8F3DUa4&t=353s).

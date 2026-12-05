@@ -1,8 +1,8 @@
-import { BUTTON_ACCENTS, DEFAULT_LAYOUT, DEFAULT_BUTTON_ICON_SIZE, normalizeButtonBorder, normalizeButtonTheme, resolveLayout } from './layout.js';
+import { APP_ORIGINAL_ICON, BUTTON_ACCENTS, DEFAULT_LAYOUT, DEFAULT_BUTTON_ICON_SIZE, buttonThemeRole, normalizeButtonBorder, normalizeButtonTheme, resolveLayout } from './layout.js';
 import { spotifyPlaylists } from './spotify.js?v=2';
 import { historyChart } from './history.js';
 import { weather } from './weather.js?v=2';
-import { shortcutIcon } from './shortcut-icons.js?v=5';
+import { shortcutIcon } from './shortcut-icons.js?v=8';
 import { mountCodexLimits } from './codex-limits.js';
 import { mountVolumeControl } from './volume-control.js?v=2';
 import { coverAccent } from './media-accent.js';
@@ -37,6 +37,104 @@ let selectedMedia;
 
 const splitDialog = document.getElementById('split-windows');
 const openSplitPicker = splitDialog && createSplitPicker(splitDialog);
+const discordSoundPicker = document.getElementById('discord-sound-picker');
+const openDiscordSoundPicker = discordSoundPicker && createDiscordSoundPicker(discordSoundPicker);
+
+function createDiscordSoundPicker(dialog) {
+  const channel = dialog.querySelector('.sound-picker-channel');
+  const status = dialog.querySelector('[role="status"]');
+  const options = dialog.querySelector('.sound-picker-list');
+  const leave = dialog.querySelector('[data-leave-voice]');
+  let pending;
+  let connected = false;
+
+  function updateControls() {
+    for (const button of options.querySelectorAll('button')) button.disabled = Boolean(pending);
+    leave.disabled = Boolean(pending) || !connected;
+  }
+
+  function request(action, message, params, name) {
+    pending = { id: ++nextRequestId, action, name };
+    status.textContent = message;
+    if (!send({ type: 'action', id: action, requestId: pending.id, params })) {
+      pending = undefined;
+      status.textContent = 'PC desconectado.';
+    }
+    updateControls();
+  }
+
+  function renderSounds(sounds) {
+    options.replaceChildren();
+    for (const [group, title] of [['server', 'Do servidor'], ['default', 'Padrão do Discord']]) {
+      const entries = sounds.filter(sound => (sound.group ?? 'server') === group);
+      if (!entries.length) continue;
+      const section = document.createElement('section');
+      const heading = document.createElement('h3');
+      heading.textContent = title;
+      const grid = document.createElement('div');
+      grid.className = 'deck-picker-options';
+      for (const { id, name, emoji, emojiId } of entries) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const glyph = document.createElement('span');
+        glyph.setAttribute('aria-hidden', 'true');
+        if (emoji) glyph.textContent = emoji;
+        else glyph.innerHTML = shortcutIcon('soundpadFirst');
+        if (/^\d{17,20}$/.test(emojiId ?? '')) {
+          const image = document.createElement('img');
+          image.alt = '';
+          image.addEventListener('load', () => glyph.replaceChildren(image), { once: true });
+          image.src = `https://cdn.discordapp.com/emojis/${emojiId}.webp?size=64`;
+        }
+        button.append(glyph, name);
+        button.addEventListener('click', () => request('discord-native-sound', 'Enviando som…', { soundId: id }, name));
+        grid.append(button);
+      }
+      section.append(heading, grid);
+      options.append(section);
+    }
+    updateControls();
+  }
+
+  leave.addEventListener('click', () => request('discord-native-leave', 'Desconectando…'));
+  dialog.addEventListener('close', () => { if (!dialog.open) pending = undefined; });
+  bus.addEventListener('status', ({ detail }) => {
+    if (detail !== 'offline' || !dialog.open) return;
+    pending = undefined;
+    connected = false;
+    options.replaceChildren();
+    status.textContent = 'Conexão com o PC interrompida. Reabra a lista para tentar novamente.';
+    updateControls();
+  });
+  bus.addEventListener('action_result', ({ detail }) => {
+    if (!pending || !dialog.open || detail.id !== pending.action || detail.requestId !== pending.id) return;
+    const { action, name } = pending;
+    pending = undefined;
+    if (!detail.ok) {
+      status.textContent = detail.message;
+    } else if (action === 'list-discord-native-sounds') {
+      const inventory = detail.message;
+      channel.textContent = inventory.channel || 'Entre em um canal de voz do servidor';
+      connected = inventory.connected === true;
+      status.textContent = inventory.partial ? 'O Discord retornou apenas parte dos sons.' :
+        inventory.sounds.length ? '' : 'Nenhum som disponível.';
+      renderSounds(inventory.sounds);
+    } else {
+      connected = action === 'discord-native-sound';
+      if (connected && detail.message?.channel) channel.textContent = detail.message.channel;
+      status.textContent = connected ? name + ' · Enviado ao Discord' : detail.message;
+    }
+    updateControls();
+  });
+
+  return () => {
+    channel.textContent = '';
+    options.replaceChildren();
+    connected = false;
+    dialog.showModal();
+    request('list-discord-native-sounds', 'Buscando os sons do servidor…');
+  };
+}
 
 function createSplitPicker(dialog) {
   const form = dialog.querySelector('form');
@@ -494,6 +592,7 @@ const widgets = {
     const action = pageId === 'midia' && cfg.action === 'volume' && ['up', 'down'].includes(cfg.params?.key)
       ? 'media-volume' : cfg.action;
     el.classList.add('btn');
+    el.dataset.themeRole = buttonThemeRole(cfg);
     if (cfg.icon) el.dataset.mediaControl = cfg.params.key;
     if (cfg.logo) el.dataset.app = cfg.params.app;
     if (cfg.logo && cfg.logoOnly) {
@@ -502,18 +601,22 @@ const widgets = {
     }
     if (cfg.shortcutIcon) el.dataset.shortcutIcon = cfg.shortcutIcon;
     const appearance = cfg.appearance;
+    const icon = appearance?.icon ?? cfg.shortcutIcon;
     if (appearance) {
       el.dataset.buttonLabel = appearance.label;
       if (appearance.label === 'none') el.setAttribute('aria-label', cfg.label);
-      if (appearance.color !== 'default') el.style.setProperty('--button-custom-accent', BUTTON_ACCENTS[appearance.color]);
+      if (appearance.color !== 'default') {
+        el.dataset.customAccent = '';
+        el.style.setProperty('--button-custom-accent', BUTTON_ACCENTS[appearance.color]);
+      }
       if (appearance.iconSize !== DEFAULT_BUTTON_ICON_SIZE) {
         el.style.setProperty('--button-icon-size', `${appearance.iconSize}px`);
       }
     }
     el.innerHTML = `
       ${cfg.icon ? `<span class="media-icon" aria-hidden="true">${shortcutIcon(cfg.icon, 'media-glyph')}</span>` : ''}
-      ${cfg.logo ? `<img class="app-logo" src="${cfg.logo}" alt="">` : ''}
-      ${cfg.shortcutIcon ? shortcutIcon(appearance?.icon ?? cfg.shortcutIcon) : ''}
+      ${cfg.logo && (!icon || icon === APP_ORIGINAL_ICON) ? `<img class="app-logo" src="${cfg.logo}" alt="">` : ''}
+      ${icon && icon !== APP_ORIGINAL_ICON ? shortcutIcon(icon) : ''}
       <span class="btn-label"></span>
       <span class="small">${action === 'media-volume' ? 'Volume da mídia' : cfg.hint ?? (cfg.icon || cfg.logo || cfg.shortcutIcon ? '' : 'toque para usar')}</span>`;
     el.querySelector('.btn-label').textContent = cfg.label;
@@ -600,6 +703,11 @@ const widgets = {
       }
       if (cfg.action === 'split-windows') {
         openSplitPicker(feedback);
+        return;
+      }
+      if (action === 'discord-native-sound') {
+        if (!discordSoundPicker) feedback(false, 'Recarregue o painel.');
+        else openDiscordSoundPicker();
         return;
       }
       if (cfg.monitor !== 'ask') {
@@ -827,6 +935,16 @@ function bindButtonsGrid(pageEl, page, mediaConsole) {
   pageEl.addEventListener('keydown', (event) => {
     const button = event.target.closest('[data-editor-button], .preview-add-slot');
     if (!button) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && ['z', 'y'].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      post('buttons-history', { offset: event.key.toLowerCase() === 'y' || event.shiftKey ? 1 : -1 });
+      return;
+    }
+    if (event.key === 'Enter' && button.hasAttribute('data-editor-button')) {
+      event.preventDefault();
+      if (!event.repeat) post('select-preview-button', { index: Number(button.dataset.editorButton) });
+      return;
+    }
     const positions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (event.key === 'Delete' && button.hasAttribute('data-editor-button')) {
       event.preventDefault();
@@ -1194,6 +1312,7 @@ if (previewMode) {
   connect();
   window.addEventListener('message', ({ source, origin, data }) => {
     if (buttonsPreview && source === window.parent && origin === location.origin && data?.type === 'highlight-preview-button') {
+      if (data.page !== buttonsPreviewPage) return;
       for (const button of pagesEl.querySelectorAll('[data-editor-button]')) {
         if (!button.closest('[inert]') && Number(button.dataset.editorButton) === data.index) button.setAttribute('aria-current', 'true');
         else button.removeAttribute('aria-current');

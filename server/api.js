@@ -5,6 +5,7 @@ import { audioOutputRoute } from './audio-output.js';
 import { codexLimitsRoute } from './codex-usage.js';
 import { usbStatusRoute } from './usb-tunnel.js';
 import { weatherCurrentRoute, weatherLocationRoute } from './weather-location.js';
+import { discordSettingsRoute } from './discord-settings.js';
 
 // Rotas de API: caminho -> função (req, res)
 export const apiRoutes = {
@@ -14,6 +15,7 @@ export const apiRoutes = {
   '/api/usb-status': usbStatusRoute,
   '/api/weather-location': weatherLocationRoute,
   '/api/weather-current': weatherCurrentRoute,
+  '/api/discord-settings': discordSettingsRoute,
   ...spotifyRoutes,
   '/api/media/art': async (req, res) => {
     const version = new URL(req.url, 'http://localhost').searchParams.get('v');

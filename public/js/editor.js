@@ -1,5 +1,7 @@
 import { APP_MONITORS, CATALOG, DEFAULT_BUTTON_ICON_SIZE, GRID_ROWS, equalAppsGrid, gridColumns, gridOverlaps, gridRowCount, layoutGrid, moveGridWidget, normalizeButtonBorder, normalizeButtonTheme, normalizeButtonAppearance, buttonAppearanceIcons, refineGrid, supportsAppMonitor, uniformGrid, widgetAvailable } from './layout.js';
-import { shortcutIcon } from './shortcut-icons.js?v=4';
+import { shortcutIcon } from './shortcut-icons.js?v=8';
+import { SYMBOLS } from './symbol-catalog.js';
+import { APP_ORIGINAL_ICON, buttonThemeRole, originalButtonIcon, supportsCatalogSymbols } from './layout.js';
 import './audio-output-settings.js?v=2';
 import { createProfilePage } from './layout-profiles.js';
 import { mountSpotifySettings } from './spotify-settings.js?v=9';
@@ -7,6 +9,37 @@ import { loadWeatherLocation, saveWeatherLocation, weatherLocationDirty } from '
 import { ensurePaired, watchUsbPairing } from './pairing.js?v=4';
 
 await ensurePaired();
+const discordForm = document.getElementById('discord-settings-form');
+if (discordForm) {
+  const status = document.getElementById('discord-settings-status');
+  const userId = discordForm.elements.userId;
+  const save = discordForm.querySelector('button');
+  async function syncDiscordId(value) {
+    save.disabled = userId.disabled = true;
+    status.textContent = value ? 'Salvando ID…' : 'Carregando ID…';
+    try {
+      const response = await fetch('/api/discord-settings', value ? {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: value }),
+      } : undefined);
+      if (response.status === 404) throw new Error('Reinicie o Desk Deck para usar esta configuração.');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Não foi possível consultar o ID do Discord.');
+      userId.value = result.userId;
+      status.textContent = value ? 'ID salvo.' : '';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = userId.disabled = false;
+    }
+  }
+  discordForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void syncDiscordId(userId.value.trim());
+  });
+  void syncDiscordId();
+}
 loadWeatherLocation();
 watchUsbPairing();
 const lanPairing = document.getElementById('lan-pairing');
@@ -87,6 +120,10 @@ const appearanceForm = buttonsSection.querySelector('form');
 const appearanceTile = buttonsSection.querySelector('.appearance-tile');
 const appearanceIcon = buttonsSection.querySelector('.appearance-icon');
 const appearanceSize = buttonsSection.querySelector('output');
+const contrastWarning = get('button-contrast-warning');
+const contrastCanvas = document.createElement('canvas');
+contrastCanvas.width = contrastCanvas.height = 1;
+const contrastContext = contrastCanvas.getContext('2d', { willReadFrequently: true });
 const appearancePendingBar = get('appearance-pending-bar');
 const appearanceApply = appearancePendingBar.querySelector('[data-appearance-apply]');
 const pendingButtonStyles = new Map();
@@ -95,6 +132,51 @@ let pendingBorder;
 let pendingTheme;
 const appearanceStatus = buttonsSection.querySelector('[data-appearance-status]');
 const appearanceShortcutChoices = buttonsSection.querySelector('[data-appearance-shortcuts]');
+const symbolSearch = get('symbol-search');
+const symbolCategory = get('symbol-category');
+const symbolView = get('symbol-view');
+const symbolFavorite = get('symbol-favorite');
+const iconChoices = buttonsSection.querySelector('[data-appearance-icons]');
+const symbolsById = new Map(SYMBOLS.map((symbol) => [symbol.id, symbol]));
+const symbolSuggestions = {
+  launch: ['app-window', 'rocket', 'globe', 'desktop'],
+  volume: ['speaker-high', 'speaker-low', 'speaker-none', 'headphones', 'sliders'],
+  'switch-audio-output': ['headphones', 'headset', 'speaker-high', 'sliders'],
+  screenshot: ['camera', 'image', 'crop'],
+  'split-windows': ['layout', 'sidebar', 'app-window', 'browsers'],
+  'lock-pc': ['lock', 'shield', 'fingerprint'],
+  shutdown: ['power', 'moon', 'plug'],
+  shortcut: ['keyboard', 'command', 'lightning', 'arrow-clockwise'],
+  'custom-shortcut': ['keyboard', 'lightning', 'link', 'folder', 'app-window'],
+};
+const symbolGroups = { recent: readSymbolList('recent'), favorites: readSymbolList('favorites') };
+
+function readSymbolList(group) {
+  try {
+    const ids = JSON.parse(localStorage.getItem(`deskdeck.symbols.${group}`) ?? '[]');
+    if (Array.isArray(ids)) return [...new Set(ids.filter((id) => symbolsById.has(id)))];
+  } catch {}
+  return [];
+}
+
+function setSymbolList(group, ids) {
+  symbolGroups[group] = ids;
+  try { localStorage.setItem(`deskdeck.symbols.${group}`, JSON.stringify(ids)); } catch {}
+}
+
+function updateSymbolFavorite(id) {
+  const favorite = symbolGroups.favorites.includes(id);
+  symbolFavorite.disabled = !symbolsById.has(id);
+  symbolFavorite.setAttribute('aria-pressed', String(favorite));
+  symbolFavorite.textContent = favorite ? 'Remover símbolo dos favoritos' : 'Favoritar símbolo selecionado';
+}
+symbolCategory.append(new Option('Todas as categorias', ''), ...[...new Set(SYMBOLS.map(({ category }) => category))].map((category) => new Option(category)));
+const symbolAliases = {
+  'ph-microphone-slash': 'mutar silenciar mudo microfone',
+  'ph-speaker-slash': 'mutar silenciar mudo som',
+  'ph-camera': 'captura screenshot foto',
+  'ph-wifi-high': 'wifi wireless internet',
+};
 const buttonsPage = get('buttons-page');
 const buttonsFrame = get('buttons-frame');
 const buttonsDevice = get('buttons-device');
@@ -127,7 +209,13 @@ function postButtonsPreview() {
     type: 'layout-preview', pages, selected: buttonsPage.value, spotifyPlaylistsEnabled: snapshot.spotifyPlaylistsEnabled,
     buttonBorder: pendingBorder ?? draftButtonBorder, buttonTheme: pendingTheme ?? draftButtonTheme,
   }, location.origin);
-  buttonsFrame.contentWindow.postMessage({ type: 'highlight-preview-button', index: gridSelection }, location.origin);
+  highlightButtonSelection();
+}
+
+function highlightButtonSelection() {
+  buttonsFrame.contentWindow.postMessage({
+    type: 'highlight-preview-button', page: buttonsPage.value, index: gridSelection,
+  }, location.origin);
 }
 
 buttonsFrame.addEventListener('load', postButtonsPreview);
@@ -147,6 +235,10 @@ window.addEventListener('message', ({ source, origin, data }) => {
   }
   const page = draft.find(({ id }) => id === data.page);
   if (!page) return;
+  if (data.type === 'buttons-history') {
+    if (data.offset === -1 || data.offset === 1) stepDraftHistory(data.offset);
+    return;
+  }
   if (data.type === 'add-preview-button' || data.type === 'move-preview-button') {
     if (![data.row, data.column, data.rows, data.columns].every(Number.isInteger) ||
         data.row < 1 || data.row > data.rows || data.column < 1 || data.column > data.columns) return;
@@ -170,19 +262,25 @@ window.addEventListener('message', ({ source, origin, data }) => {
   if (data.type === 'remove-preview-button') {
     const item = page.id === 'apps' ? editableGrid(page).items[data.index] : page.widgets[data.index];
     const entry = CATALOG.get(item?.key);
-    if (entry?.widget.type !== 'button' || !confirm(`Remover ${item.custom?.label || entry.label} desta aba?`)) return;
+    if (entry?.widget.type !== 'button') return;
+    if (appearancePending()) {
+      appearanceStatus.textContent = 'Aplique ou descarte a aparência pendente antes de remover o botão.';
+      return;
+    }
     selected = page.id;
     removeWidget(item);
     gridSelection = undefined;
     loadAppearanceSection();
+    appearanceStatus.textContent = `${item.custom?.label || entry.label} removido. Use Desfazer para recuperar.`;
     return;
   }
-  if (data.type !== 'select-preview-button') return;
+  if (data.type !== 'select-preview-button' || !appearanceShortcuts.some(({ index }) => index === data.index)) return;
   gridSelection = data.index;
   for (const radio of appearanceShortcutChoices.querySelectorAll('input')) {
     radio.checked = appearanceShortcuts[Number(radio.value)].index === gridSelection;
   }
   loadShortcutStyle();
+  highlightButtonSelection();
 });
 const styleSamples = get('appearance-style-samples').content.firstElementChild;
 for (const choice of buttonsSection.querySelectorAll('.appearance-style-choices .appearance-choice')) {
@@ -190,7 +288,7 @@ for (const choice of buttonsSection.querySelectorAll('.appearance-style-choices 
   const input = choice.querySelector('input');
   if (input.name === 'theme') samples.dataset.deckButtonTheme = input.value;
   else samples.dataset.border = input.value;
-  for (const tile of samples.children) tile.innerHTML = shortcutIcon(tile.dataset.icon);
+  for (const tile of samples.children) tile.insertAdjacentHTML('afterbegin', shortcutIcon(tile.dataset.icon));
   choice.lastElementChild.prepend(samples);
 }
 
@@ -233,12 +331,12 @@ function updateAppearancePending() {
     const style = effectiveButtonStyle(item);
     if (!choice) continue;
     choice.querySelector('[data-personalized-label]').hidden = !style && !effectiveLogoOnly(item);
-    if (widget.logo) continue;
     const icon = choice.querySelector('.appearance-choice-icon');
-    const iconName = style?.icon ?? widget.shortcutIcon;
+    const iconName = style?.icon ?? originalButtonIcon(widget);
     if (icon.dataset.icon !== iconName) {
-      icon.outerHTML = shortcutIcon(iconName, 'appearance-choice-icon');
-      choice.querySelector('.appearance-choice-icon').dataset.icon = iconName;
+      const graphic = document.createElement('span');
+      appendAppearanceGraphic(graphic, iconName, widget.logo);
+      icon.replaceWith(graphic.firstElementChild);
     }
   }
   updateToolbar();
@@ -248,13 +346,14 @@ function stageAppearance() {
   const fields = appearanceForm.elements;
   const entry = appearanceShortcuts[selectedShortcutIndex()];
   if (entry?.widget.logo) {
-    const logoOnly = !fields.showAppName.checked;
+    const logoOnly = !fields.showLabel.checked;
     if (logoOnly === (entry.item.logoOnly === true)) pendingAppLogos.delete(entry.item);
     else pendingAppLogos.set(entry.item, logoOnly);
-  } else if (entry) {
+  }
+  if (entry) {
     const style = normalizeButtonAppearance(entry.widget, {
       icon: appearanceForm.querySelector('[name="icon"]:checked')?.value,
-      color: fields.color.value, label: fields.showLabel.checked ? fields.label.value : 'none', iconSize: fields.iconSize.valueAsNumber,
+      color: fields.color.value, label: fields.showLabel.checked || entry.widget.logo ? fields.label.value : 'none', iconSize: fields.iconSize.valueAsNumber,
     });
     if (JSON.stringify(style) === JSON.stringify(entry.item.appearance)) pendingButtonStyles.delete(entry.item);
     else pendingButtonStyles.set(entry.item, style);
@@ -263,10 +362,11 @@ function stageAppearance() {
   pendingTheme = fields.theme.value === draftButtonTheme ? undefined : fields.theme.value;
   updateAppearancePending();
   renderButtonAppearance();
+  postButtonsPreview();
 }
 
 function appendAppearanceGraphic(container, icon, logo) {
-  if (logo) {
+  if (logo && (!icon || icon === APP_ORIGINAL_ICON)) {
     const img = document.createElement('img');
     img.className = 'appearance-choice-icon';
     img.src = logo;
@@ -275,6 +375,7 @@ function appendAppearanceGraphic(container, icon, logo) {
   } else {
     container.innerHTML = shortcutIcon(icon, 'appearance-choice-icon');
   }
+  container.firstElementChild.dataset.icon = icon;
 }
 
 function appearanceIconChoice({ group, value, icon, logo, label, checked, subtitle }) {
@@ -306,7 +407,20 @@ function appearanceIconChoice({ group, value, icon, logo, label, checked, subtit
 
 function renderButtonAppearance() {
   const fields = appearanceForm.elements;
+  const entry = appearanceShortcuts[selectedShortcutIndex()];
+  const personalized = Boolean(entry && (effectiveButtonStyle(entry.item) || effectiveLogoOnly(entry.item)));
+  if (entry) {
+    appendAppearanceGraphic(buttonsSection.querySelector('[data-appearance-title-icon]'),
+      effectiveButtonStyle(entry.item)?.icon ?? originalButtonIcon(entry.widget), entry.widget.logo);
+  }
+  buttonsSection.querySelector('[data-inspector-personalized]').hidden = !personalized;
+  buttonsSection.querySelector('[data-appearance-reset]').disabled = !personalized;
+  for (const samples of buttonsSection.querySelectorAll('.appearance-style-choices .appearance-samples')) {
+    if (samples.closest('[data-appearance-themes]')) samples.dataset.border = fields.border.value;
+    else samples.dataset.deckButtonTheme = fields.theme.value;
+  }
   appearanceTile.dataset.color = fields.color.value;
+  appearanceTile.dataset.themeRole = buttonThemeRole(entry?.widget);
   appearanceTile.dataset.label = fields.showLabel.checked ? fields.label.value : 'none';
   fields.label.disabled = !fields.showLabel.checked;
   appearanceTile.dataset.state = fields.state.value;
@@ -315,32 +429,105 @@ function renderButtonAppearance() {
   appearanceTile.style.setProperty('--appearance-icon-size', `${fields.iconSize.valueAsNumber}px`);
   appearanceSize.value = `${fields.iconSize.valueAsNumber} px`;
   const checked = appearanceForm.querySelector('[name="icon"]:checked');
-  appearanceIcon.innerHTML = checked ? shortcutIcon(checked.value) : '';
-  postButtonsPreview();
+  if (checked) appendAppearanceGraphic(appearanceIcon, checked.value, entry?.widget.logo);
+  else appearanceIcon.replaceChildren();
+  updateButtonContrast(entry);
 }
+
+function updateButtonContrast(entry) {
+  contrastWarning.hidden = true;
+  if (!entry || !contrastContext || buttonsSection.hidden) return;
+  const style = getComputedStyle(appearanceTile);
+  // Os temas com gradiente têm contraste variável ao longo do cartão.
+  if (style.backgroundImage !== 'none') return;
+  const context = contrastContext;
+  context.fillStyle = '#171a24';
+  context.fillRect(0, 0, 1, 1);
+  context.fillStyle = style.backgroundColor;
+  context.fillRect(0, 0, 1, 1);
+  const luminance = () => {
+    const rgb = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((channel) => {
+      const srgb = channel / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    });
+    return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  };
+  const background = luminance();
+  context.fillStyle = style.color;
+  context.fillRect(0, 0, 1, 1);
+  const foreground = luminance();
+  contrastWarning.hidden = (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05) >= 4.5;
+}
+
+function renderSymbolChoices(widget, selectedIcon) {
+  const canChooseSymbols = supportsCatalogSymbols(widget);
+  buttonsSection.querySelector('[data-symbol-filters]').hidden = !canChooseSymbols;
+  const options = buttonAppearanceIcons(widget);
+  if (canChooseSymbols) {
+    const view = symbolView.value;
+    const filteredView = view !== 'all';
+    symbolCategory.disabled = filteredView;
+    const ids = view === 'suggested'
+      ? (symbolSuggestions[widget.action] ?? ['lightning', 'target', 'star']).map((id) => `ph-${id}`)
+      : symbolGroups[view];
+    const candidates = filteredView ? ids.map((id) => symbolsById.get(id)).filter(Boolean) : SYMBOLS;
+    const terms = searchText(symbolSearch.value.trim()).split(/\s+/);
+    const matches = candidates.filter(({ id, label, category }) => {
+      const searchable = searchText(`${label} ${category} ${symbolAliases[id] ?? ''}`);
+      return (filteredView || !symbolCategory.value || category === symbolCategory.value) && terms.every((term) => searchable.includes(term));
+    });
+    const shown = matches.slice(0, 36);
+    const selected = SYMBOLS.find(({ id }) => id === selectedIcon);
+    if (selected && !shown.includes(selected)) shown.unshift(selected);
+    options.push(...shown.map(({ id, label }) => [id, label]));
+    get('symbol-results').textContent = matches.length > 36
+      ? `Primeiros 36 de ${matches.length} símbolos. Use a busca ou a categoria para refinar.`
+      : matches.length ? `${matches.length} símbolos encontrados`
+        : view === 'favorites' && !candidates.length ? 'Nenhum símbolo favoritado'
+          : view === 'recent' && !candidates.length ? 'Nenhum símbolo usado recentemente' : 'Nenhum símbolo encontrado';
+  }
+  updateSymbolFavorite(selectedIcon);
+  iconChoices.replaceChildren(...options.map(([id, label]) => appearanceIconChoice({
+    group: 'icon', value: id, icon: id, logo: widget?.logo, label, checked: id === selectedIcon,
+  })));
+}
+
+function filterSymbols() {
+  const entry = appearanceShortcuts[selectedShortcutIndex()];
+  if (entry) renderSymbolChoices(entry.widget, iconChoices.querySelector('input:checked')?.value);
+}
+symbolSearch.addEventListener('input', filterSymbols);
+symbolCategory.addEventListener('change', filterSymbols);
+symbolView.addEventListener('change', filterSymbols);
+symbolFavorite.addEventListener('click', () => {
+  const id = iconChoices.querySelector('input:checked')?.value;
+  if (!symbolsById.has(id)) return;
+  const current = symbolGroups.favorites;
+  setSymbolList('favorites', current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  filterSymbols();
+});
 
 function loadShortcutStyle(style) {
   const fields = appearanceForm.elements;
   const entry = appearanceShortcuts[selectedShortcutIndex()];
-  const choices = buttonsSection.querySelector('[data-appearance-icons]');
   const state = buttonsSection.querySelector('[data-appearance-state]');
   const preview = buttonsSection.querySelector('.appearance-preview');
   const isApp = Boolean(entry?.widget.logo);
   buttonsSection.querySelector('.appearance-individual').hidden = !entry;
-  buttonsSection.querySelector('[data-app-name-option]').hidden = !isApp;
-  preview.hidden = !entry || isApp;
-  buttonsSection.querySelector('.appearance-fields').hidden = !entry || isApp;
-  choices.replaceChildren();
+  preview.hidden = !entry;
+  buttonsSection.querySelector('.appearance-fields').hidden = !entry;
+  const current = style ?? (entry && effectiveButtonStyle(entry.item));
+  renderSymbolChoices(entry?.widget, current?.icon ?? originalButtonIcon(entry?.widget));
   if (entry) {
     const { widget, label } = entry;
+    appearanceStatus.textContent = `Botão selecionado: ${label}`;
     buttonsSection.querySelector('[data-appearance-title]').textContent = `Botão: ${label}`;
-    appendAppearanceGraphic(buttonsSection.querySelector('[data-appearance-title-icon]'), widget.shortcutIcon, widget.logo);
-    buttonsSection.querySelector('[data-appearance-action]').textContent = isApp ? `Abrir ${widget.label}` : widget.label;
+    buttonsSection.querySelector('[data-appearance-action-label]').textContent = isApp ? 'Abre' : 'Ação';
+    buttonsSection.querySelector('[data-appearance-action]').textContent = widget.label;
+    buttonsSection.querySelector('[data-appearance-reset]').textContent = isApp ? 'Restaurar aparência original' : 'Restaurar este botão';
   }
-  if (isApp) fields.showAppName.checked = style ? true : !effectiveLogoOnly(entry.item);
-  else if (entry) {
+  if (entry) {
     const { widget, label } = entry;
-    const current = style ?? effectiveButtonStyle(entry.item);
     appearanceTile.querySelector('strong').textContent = label;
     appearanceTile.dataset.originalIcon = widget.shortcutIcon;
     const stateful = Boolean(widget.muteSource || widget.action === 'night-light');
@@ -348,11 +535,8 @@ function loadShortcutStyle(style) {
     fields.state.options[0].text = widget.action === 'night-light' ? 'Ligada' : 'Normal';
     fields.state.options[1].text = widget.action === 'night-light' ? 'Desligada' : 'Mutado';
     fields.state.value = 'normal';
-    choices.replaceChildren(...buttonAppearanceIcons(widget).map(([id, name]) => appearanceIconChoice({
-      group: 'icon', value: id, icon: id, label: name, checked: id === (current?.icon ?? widget.shortcutIcon),
-    })));
     fields.color.value = current?.color ?? 'default';
-    fields.showLabel.checked = current?.label !== 'none';
+    fields.showLabel.checked = current?.label !== 'none' && (!isApp || style || !effectiveLogoOnly(entry.item));
     fields.label.value = current?.label === 'aside' ? 'aside' : 'below';
     fields.iconSize.value = current?.iconSize ?? DEFAULT_BUTTON_ICON_SIZE;
   }
@@ -367,13 +551,16 @@ function loadAppearanceSection() {
   const items = page?.id === 'apps' ? editableGrid(page).items : page?.widgets;
   appearanceShortcuts = items?.flatMap((item, index) => {
     const widget = CATALOG.get(item.key)?.widget;
-    return widget?.logo || buttonAppearanceIcons(widget).length ? [{ item, widget, label: widget.label, page, index }] : [];
+    return widget?.logo || buttonAppearanceIcons(widget).length
+      ? [{ item, widget, label: item.custom?.label || widget.label, page, index }] : [];
   }) ?? [];
-  if (gridSelection === undefined) gridSelection = appearanceShortcuts[0]?.index;
+  if (page?.id !== pageId || !appearanceShortcuts.some(({ index }) => index === gridSelection)) {
+    gridSelection = appearanceShortcuts[0]?.index;
+  }
   appearanceShortcutChoices.replaceChildren(...appearanceShortcuts.map(({ item, page, label, index, widget }, choiceIndex) => {
     const repeated = page.widgets.filter(({ key }) => key === item.key).length > 1;
     return appearanceIconChoice({
-      group: 'shortcut', value: choiceIndex, icon: item.appearance?.icon ?? widget.shortcutIcon, logo: widget.logo,
+      group: 'shortcut', value: choiceIndex, icon: item.appearance?.icon ?? originalButtonIcon(widget), logo: widget.logo,
       label: repeated ? `${label} (${index + 1})` : label, subtitle: page.title, checked: index === gridSelection,
     });
   }));
@@ -382,13 +569,21 @@ function loadAppearanceSection() {
   appearanceForm.elements.theme.value = pendingTheme ?? draftButtonTheme;
   appearanceStatus.textContent = appearanceShortcuts.length ? '' : 'Esta página não tem botões com aparência editável.';
   loadShortcutStyle();
+  postButtonsPreview();
   updateAppearancePending();
 }
 
 appearanceForm.addEventListener('change', (event) => {
+  if ([symbolCategory, symbolSearch, symbolView].includes(event.target)) return;
+  if (event.target.name === 'icon') {
+    const id = event.target.value;
+    if (symbolsById.has(id)) setSymbolList('recent', [id, ...symbolGroups.recent.filter((value) => value !== id)].slice(0, 24));
+    updateSymbolFavorite(id);
+  }
   if (event.target.name === 'shortcut') {
     gridSelection = appearanceShortcuts[selectedShortcutIndex()]?.index;
     loadShortcutStyle();
+    highlightButtonSelection();
   }
   else if (event.target.name === 'state') renderButtonAppearance();
   else stageAppearance();
@@ -403,7 +598,7 @@ appearanceForm.querySelector('[data-appearance-reset-global]').addEventListener(
   appearanceForm.elements.theme.value = 'default';
   stageAppearance();
 });
-appearanceApply.addEventListener('click', () => {
+function applyAppearanceToDraft() {
   if (!draft || busy) return;
   for (const item of draft.flatMap((page) => page.widgets)) {
     applyPendingButtonChanges(item, item);
@@ -414,6 +609,9 @@ appearanceApply.addEventListener('click', () => {
   updateAppearancePending();
   render();
   if (!buttonsSection.hidden) loadAppearanceSection();
+}
+appearanceApply.addEventListener('click', () => {
+  applyAppearanceToDraft();
   message(dirty() ? 'Aparência aplicada ao rascunho. Salve as alterações para atualizar o painel.' : 'A aparência já está aplicada.');
 });
 appearancePendingBar.querySelector('[data-appearance-discard]').addEventListener('click', () => {
@@ -535,6 +733,10 @@ const settings = get('editor-settings');
 const undo = get('undo');
 const draftUndo = get('draft-undo');
 const draftRedo = get('draft-redo');
+const buttonsUndo = get('buttons-undo');
+const buttonsRedo = get('buttons-redo');
+const buttonsSave = get('buttons-save');
+const buttonsSaveStatus = get('buttons-save-status');
 const reset = get('reset');
 const feedback = get('feedback');
 const preview = get('preview');
@@ -586,7 +788,7 @@ function updateToolbar() {
   saveSettings.disabled = busy || !weatherDirty;
   undo.disabled = busy || appearancePending() || !snapshot?.canUndo || layoutDirty;
   reset.disabled = busy || !snapshot;
-  if (draft && !appearancePending() && (historyIndex < 0 || !get('desktop-panel').hidden)) {
+  if (draft) {
     const state = JSON.stringify({ pages: draft, buttonBorder: draftButtonBorder, buttonTheme: draftButtonTheme });
     if (draftHistory[historyIndex] !== state) {
       draftHistory.splice(historyIndex + 1, draftHistory.length, state);
@@ -596,6 +798,9 @@ function updateToolbar() {
   }
   draftUndo.disabled = busy || appearancePending() || historyIndex <= 0;
   draftRedo.disabled = busy || appearancePending() || historyIndex >= draftHistory.length - 1;
+  buttonsUndo.disabled = draftUndo.disabled;
+  buttonsRedo.disabled = draftRedo.disabled;
+  buttonsSave.disabled = busy || !draft || !(layoutDirty || appearancePending()) || draft.some((page) => !page.title.trim());
 }
 
 function stepDraftHistory(offset) {
@@ -609,11 +814,18 @@ function stepDraftHistory(offset) {
   selectedWidget = null;
   pendingButtonSlot = undefined;
   render();
+  if (!buttonsSection.hidden) {
+    gridSelection = undefined;
+    loadAppearanceSection();
+    appearanceStatus.textContent = offset < 0 ? 'Alteração desfeita' : 'Alteração refeita';
+  }
   message(offset < 0 ? 'Alteração desfeita no rascunho.' : 'Alteração refeita no rascunho.');
 }
 
 draftUndo.addEventListener('click', () => stepDraftHistory(-1));
 draftRedo.addEventListener('click', () => stepDraftHistory(1));
+buttonsUndo.addEventListener('click', () => stepDraftHistory(-1));
+buttonsRedo.addEventListener('click', () => stepDraftHistory(1));
 get('desktop-panel').addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.altKey || !draft || event.target.closest('input, select, textarea, [contenteditable="true"]') ||
       document.querySelector('dialog[open], #tab-actions:popover-open')) return;
@@ -710,6 +922,7 @@ const tabIcons = new Map([
 ]);
 
 function renderTabs() {
+  const { scrollLeft, scrollTop } = tabs;
   tabs.replaceChildren(...draft.map((page, i) => {
     const row = document.createElement('li');
     const choose = button(page.title || 'Sem nome', page.title || 'Sem nome', () => {
@@ -761,6 +974,9 @@ function renderTabs() {
     }
     return row;
   }));
+  tabs.scrollLeft = scrollLeft;
+  tabs.scrollTop = scrollTop;
+  tabs.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
 }
 
 const noWidgetSpace = 'Sem espaço para o widget. Remova ou diminua um widget primeiro.';
@@ -1567,6 +1783,7 @@ async function apply(operation, notice) {
   updateToolbar();
   if (onlyWeather) saveSettings.textContent = 'Salvando…';
   else message('Salvando alterações…');
+  if (!buttonsSection.hidden) buttonsSaveStatus.textContent = 'Salvando…';
   let layoutSaved = false;
   try {
     if (operation !== 'save-settings' && (operation !== 'save' || dirty())) {
@@ -1580,6 +1797,21 @@ async function apply(operation, notice) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message);
+      if (operation === 'save') {
+        const savedPages = new Map(data.pages.map((page) => [page.id, page]));
+        const appearancePreserved = draft.every((page) => page.widgets.every((item, index) => {
+          if (!item.appearance && !item.logoOnly) return true;
+          const saved = savedPages.get(page.id)?.widgets[index];
+          const expected = item.appearance;
+          return saved?.key === item.key && Boolean(saved.logoOnly) === Boolean(item.logoOnly) &&
+            (!expected || Object.keys(expected).every((field) => saved.appearance?.[field] === expected[field]));
+        }));
+        const globalAppearancePreserved = data.buttonTheme === draftButtonTheme && data.buttonBorder === draftButtonBorder;
+        if (!appearancePreserved || !globalAppearancePreserved) {
+          snapshot = data;
+          throw new Error('O servidor não gravou toda a aparência. O rascunho foi mantido. Reinicie o servidor atualizado e tente salvar novamente.');
+        }
+      }
       load(data);
       layoutSaved = true;
     }
@@ -1593,9 +1825,16 @@ async function apply(operation, notice) {
         throw new Error(layoutSaved ? 'Layout salvo. Não foi possível salvar a cidade. Tente novamente.' : 'Não foi possível salvar a cidade. Tente novamente.');
       }
     }
-    if (!onlyWeather) message(notice);
+    if (!onlyWeather) {
+      message(notice);
+      if (!buttonsSection.hidden) buttonsSaveStatus.textContent = notice;
+    }
   } catch (error) {
-    if (!onlyWeather) message(error.message || 'Não foi possível aplicar o layout.', true);
+    if (!onlyWeather) {
+      const detail = error.message || 'Não foi possível aplicar o layout.';
+      message(detail, true);
+      if (!buttonsSection.hidden) buttonsSaveStatus.textContent = detail;
+    }
   } finally {
     if (onlyWeather) saveSettings.textContent = 'Salvar cidade';
     busy = false;
@@ -1740,6 +1979,10 @@ uniformWidgets.addEventListener('click', () => {
   message('Widgets distribuídos por toda a grade. Salve para aplicar ao painel.');
 });
 save.addEventListener('click', () => apply('save', 'Alterações salvas. Os painéis conectados serão atualizados.'));
+buttonsSave.addEventListener('click', () => {
+  if (appearancePending()) applyAppearanceToDraft();
+  void apply('save', 'Alterações salvas. Os painéis conectados serão atualizados.');
+});
 saveSettings.addEventListener('click', () => apply('save-settings', 'Cidade salva. Os painéis conectados serão atualizados.'));
 get('export-layout').addEventListener('click', () => {
   if (!draft) return;

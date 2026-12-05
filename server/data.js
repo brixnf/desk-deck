@@ -13,6 +13,7 @@ const configFile = path.join(dataDir, 'config.json');
 export const config = {
   adbPath: '',
   spotifyClientId: '',
+  discordUserId: '',
   codexPath: '',
   soundpadPath: '',
   androidAutoOpen: false,
@@ -96,14 +97,25 @@ export async function loadData() {
   if (path.relative(defaultDataDir, dataDir) === '') await migrateLegacy();
 }
 
-export async function saveSpotifyClientId(clientId) {
+let configWrites = Promise.resolve();
+
+function saveConfigValue(key, value) {
+  const task = configWrites.then(() => writeConfigValue(key, value));
+  configWrites = task.catch(() => {});
+  return task;
+}
+
+async function writeConfigValue(key, value) {
   const saved = JSON.parse((await readFile(configFile, 'utf8')).replace(/^\uFEFF/, ''));
   const temporary = configFile + '.' + randomUUID() + '.tmp';
   try {
-    await writeFile(temporary, JSON.stringify({ ...saved, spotifyClientId: clientId }, null, 2) + '\n', { flag: 'wx' });
+    await writeFile(temporary, JSON.stringify({ ...saved, [key]: value }, null, 2) + '\n', { flag: 'wx' });
     await rename(temporary, configFile);
   } finally {
     await rm(temporary, { force: true });
   }
-  config.spotifyClientId = clientId;
+  config[key] = value;
 }
+
+export const saveSpotifyClientId = (clientId) => saveConfigValue('spotifyClientId', clientId);
+export const saveDiscordUserId = (userId) => saveConfigValue('discordUserId', userId);

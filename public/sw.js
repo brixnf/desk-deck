@@ -1,10 +1,8 @@
-const CACHE = 'deskdeck-v125';
+const CACHE = 'deskdeck-v137';
 const SHELL = [
-  '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=103', '/css/button-themes.css?v=1', '/css/pairing.css?v=1', '/js/app.js?v=123', '/js/pages.js', '/js/layout.js', '/js/shortcut-icons.js?v=5', '/js/volume-control.js?v=2', '/js/media-accent.js', '/js/pairing.js?v=5',
+  '/', '/index.html', '/manifest.webmanifest?v=2', '/css/style.css?v=110', '/css/button-themes.css?v=2', '/css/pairing.css?v=1', '/js/app.js?v=133', '/js/pages.js', '/js/layout.js', '/js/symbol-catalog.js', '/icons/phosphor.svg', '/js/shortcut-icons.js?v=8', '/js/volume-control.js?v=2', '/js/media-accent.js', '/js/pairing.js?v=5',
   '/js/pwa.js', '/js/spotify.js?v=2', '/js/weather.js?v=2', '/js/history.js', '/js/codex-limits.js', '/spotify-logo.png',
   '/brand/favicon.svg', '/brand/icon-192.png', '/brand/icon-512.png', '/brand/icon-maskable-512.png',
-  '/app-spotify.svg', '/app-discord.svg', '/app-youtube.svg', '/app-twitch.svg', '/app-crunchyroll.svg',
-  '/app-netflix.svg', '/app-soundcloud.svg', '/app-disney-plus.svg', '/app-hbo-max.svg', '/app-settings.png',
 ];
 
 self.addEventListener('install', (e) => {

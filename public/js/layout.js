@@ -1,4 +1,5 @@
 import { PAGES } from './pages.js';
+import { isCatalogSymbol } from './symbol-catalog.js';
 
 export const CATALOG = new Map();
 export const BUTTON_ACCENTS = {
@@ -6,12 +7,23 @@ export const BUTTON_ACCENTS = {
   orange: '#ffb37c', pink: '#f5afda', red: '#ff939b', violet: '#cbb8f2', silver: '#d6dbe4',
 };
 export const DEFAULT_BUTTON_ICON_SIZE = 34;
+export const APP_ORIGINAL_ICON = 'app-original';
+export const originalButtonIcon = (widget) => widget?.logo ? APP_ORIGINAL_ICON : widget?.shortcutIcon;
 export const normalizeButtonBorder = (value) =>
   ['soft', 'square', 'outline', 'borderless'].includes(value) ? value : 'default';
 export const normalizeButtonTheme = (value) =>
-  ['graphite', 'aurora'].includes(value) ? value : 'default';
+  ['graphite', 'aurora', 'papel', 'vidro', 'pixel', 'teclado', 'terminal', 'algodao', 'alto-contraste', 'planta', 'faixa-colorida'].includes(value)
+    ? value : 'default';
+
+export function buttonThemeRole(widget) {
+  if (widget?.muteSource === 'microphone' || widget?.shortcutIcon === 'microphone') return 'mic';
+  if (widget?.action === 'volume' || ['volumeUp', 'volumeDown'].includes(widget?.shortcutIcon)) return 'volume';
+  if (widget?.action === 'screenshot' || widget?.shortcutIcon === 'screenshot') return 'capture';
+  return 'other';
+}
 
 export function buttonAppearanceIcons(widget) {
+  if (widget?.type === 'button' && widget.logo) return [[APP_ORIGINAL_ICON, 'Do app']];
   if (widget?.type !== 'button' || !widget.shortcutIcon) return [];
   const original = [widget.shortcutIcon, 'Ícone original'];
   if (widget.action === 'microphone-mute') return [
@@ -23,14 +35,22 @@ export function buttonAppearanceIcons(widget) {
 
 export function normalizeButtonAppearance(widget, value) {
   if (!value || !widget) return;
-  const { icon, color, label, iconSize } = value;
-  if (!buttonAppearanceIcons(widget).some(([id]) => id === icon) ||
+  const { color, label, iconSize } = value;
+  const isLegacyGlyph = typeof value.icon === 'string' && /^(emoji|text):/.test(value.icon);
+  const icon = isLegacyGlyph ? originalButtonIcon(widget) : value.icon;
+  const allowed = buttonAppearanceIcons(widget).some(([id]) => id === icon) ||
+    (supportsCatalogSymbols(widget) && isCatalogSymbol(icon));
+  if (!allowed ||
       typeof color !== 'string' || !Object.hasOwn(BUTTON_ACCENTS, color) ||
       !['below', 'aside', 'none'].includes(label) || !Number.isInteger(iconSize) ||
       iconSize < 22 || iconSize > 58 || iconSize % 2 !== 0) return;
-  if (icon !== widget.shortcutIcon || color !== 'default' || label !== 'below' || iconSize !== DEFAULT_BUTTON_ICON_SIZE) {
+  if (icon !== originalButtonIcon(widget) || color !== 'default' || label !== 'below' || iconSize !== DEFAULT_BUTTON_ICON_SIZE) {
     return { icon, color, label, iconSize };
   }
+}
+export function supportsCatalogSymbols(widget) {
+  return widget?.type === 'button' && Boolean(widget.shortcutIcon || widget.logo) &&
+    !widget.muteSource && widget.action !== 'night-light' && widget.action !== 'microphone-mute';
 }
 export const APP_MONITORS = {
   primary: 'Monitor principal',
@@ -67,6 +87,7 @@ const descriptions = {
   soundpadFirst: 'Toca o primeiro efeito do Soundpad nos seus fones e na entrada de áudio da call.',
   soundpadStop: 'Interrompe o efeito que o Soundpad está reproduzindo.',
   'discord-soundboard': 'Abre o menu de efeitos sonoros na sobreposição do Discord enquanto você joga.',
+  'discord-native-sound': 'Escolhe um som nativo do Discord e toca pelo bot no canal de teste.',
   prev: 'Volta para a faixa anterior.',
   playpause: 'Reproduz ou pausa a mídia atual.',
   next: 'Avança para a próxima faixa.',
@@ -83,8 +104,9 @@ function describe(widget, label) {
       ? `${change} o volume da fonte de mídia em 5 pontos percentuais.`
       : `${change} o volume em ${steps ? steps * 2 : 5} pontos percentuais.`;
   }
-  return descriptions[widget.value ?? widget.shortcutIcon ?? widget.params?.key] ??
-    descriptions[widget.action ?? widget.type] ?? 'Adiciona este widget à aba.';
+  return descriptions[widget.action] ??
+    descriptions[widget.value ?? widget.shortcutIcon ?? widget.params?.key] ??
+    descriptions[widget.type] ?? 'Adiciona este widget à aba.';
 }
 
 function registerWidget(page, widget) {
@@ -141,6 +163,7 @@ registerWidget({ id: 'acoes', title: 'Atalhos' }, {
 });
 registerWidget({ id: 'sistema', title: 'Início' }, { type: 'quickTimer', label: 'Timer rápido', defaultSize: { span: 6, rows: 3 } });
 registerWidget(soundboard, { type: 'button', label: 'Soundboard do Discord', action: 'discord-soundboard', shortcutIcon: 'soundpadFirst' });
+registerWidget(soundboard, { type: 'button', label: 'Sons do servidor', action: 'discord-native-sound', shortcutIcon: 'soundpadFirst' });
 registerWidget({ id: 'acoes', title: 'Atalhos' }, {
   type: 'button', label: 'Mudo', action: 'volume', params: { key: 'mute' }, shortcutIcon: 'mute', muteSource: 'output',
 });
@@ -388,7 +411,7 @@ export function equalAppsGrid(page, spotifyAvailable) {
     items,
     visible: {
       ...page, cols, gridRows: count / cols,
-      widgets: items.map(({ key, monitor, logoOnly }) => ({ key, span: 1, monitor, logoOnly })),
+      widgets: items.map(({ key, monitor, logoOnly, appearance }) => ({ key, span: 1, monitor, logoOnly, appearance })),
     },
   };
 }

@@ -11,6 +11,7 @@ import { playFirstSound, stopSound } from './soundpad.js';
 import { setEndpointVolume, toggleMicrophoneMute } from '../lib/audio-endpoint.js';
 import { switchAudioOutput } from '../audio-output.js';
 import { openDiscordSoundboard } from '../lib/keys.js';
+import { leaveNativeVoiceChannel, listNativeSounds, playNativeSound } from './discord-native-soundboard.js';
 import customShortcut from './custom-shortcut.js';
 
 export const actions = {
@@ -35,5 +36,8 @@ export const actions = {
   'soundpad-play-first': playFirstSound,
   'soundpad-stop': stopSound,
   'discord-soundboard': openDiscordSoundboard,
+  'list-discord-native-sounds': listNativeSounds,
+  'discord-native-sound': playNativeSound,
+  'discord-native-leave': leaveNativeVoiceChannel,
   'custom-shortcut': customShortcut,
 };

@@ -16,8 +16,8 @@
     document.documentElement.dataset.editorTheme = editorTheme === 'system'
       ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : editorTheme;
   </script>
-  <link rel="stylesheet" href="/css/editor.css?v=129">
-  <link rel="stylesheet" href="/css/button-themes.css?v=1">
+  <link rel="stylesheet" href="/css/editor.css?v=133">
+  <link rel="stylesheet" href="/css/button-themes.css?v=2">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
   <title>Editor de layout · DeskDeck</title>
 </head>
@@ -242,6 +242,17 @@
   </section>
   <section class="settings-group" aria-labelledby="integrations-title">
     <h2 id="integrations-title">Integrações</h2>
+  <section class="settings-card" aria-labelledby="discord-settings-title">
+    <h3 id="discord-settings-title">Discord</h3>
+    <p id="discord-user-help" class="preview-note">O Soundboard usa seu ID para encontrar o canal de voz em que você está.</p>
+    <form id="discord-settings-form" class="fields">
+      <label>ID de usuário do Discord
+        <input name="userId" inputmode="numeric" autocomplete="off" pattern="[0-9]{17,20}" maxlength="20" aria-describedby="discord-user-help" required>
+      </label>
+      <button type="submit" disabled>Salvar ID</button>
+    </form>
+    <p id="discord-settings-status" class="preview-note" role="status"></p>
+  </section>
   <section id="spotify-settings" class="settings-card" aria-labelledby="spotify-settings-title">
     <div class="heading">
       <h3 id="spotify-settings-title">Spotify</h3>
@@ -301,6 +312,10 @@
           <svg class="editor-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           Adicionar botão
         </button>
+        <button id="buttons-undo" type="button" disabled>Desfazer</button>
+        <button id="buttons-redo" type="button" disabled>Refazer</button>
+        <button id="buttons-save" class="primary" type="button" disabled>Salvar alterações</button>
+        <span id="buttons-save-status" class="preview-note" role="status"></span>
       </div>
     </header>
     <form class="appearance-form">
@@ -318,7 +333,8 @@
         <header class="appearance-inspector-heading">
           <span class="appearance-scope">Só este botão</span>
           <h3 id="appearance-selected-title"><span data-appearance-title-icon></span><span data-appearance-title></span></h3>
-          <p class="preview-note"><strong>Ação</strong> <span data-appearance-action></span></p>
+          <span class="appearance-personalized" data-inspector-personalized hidden>Personalizado</span>
+          <p class="preview-note"><strong data-appearance-action-label>Ação</strong> <span data-appearance-action></span></p>
         </header>
         <div class="appearance-preview" hidden>
           <div class="appearance-tile"><span class="appearance-icon"></span><strong></strong></div>
@@ -326,9 +342,22 @@
             <select name="state"><option value="normal">Normal</option><option value="muted">Mutado</option></select>
           </label>
         </div>
+        <p id="button-contrast-warning" class="preview-note" role="status" hidden>Contraste baixo entre o botão e o ícone ou rótulo. Escolha outra cor.</p>
         <div class="appearance-fields" hidden>
           <fieldset class="appearance-picker appearance-icon-picker">
             <legend>Ícone</legend>
+            <div class="symbol-filters" data-symbol-filters hidden>
+              <label>Buscar símbolos<input id="symbol-search" type="search" autocomplete="off" placeholder="Ex.: som, câmera, Wi-Fi"></label>
+              <label>Categoria<select id="symbol-category"></select></label>
+              <label>Mostrar<select id="symbol-view">
+                <option value="all">Todos os símbolos</option>
+                <option value="suggested">Sugeridos para este atalho</option>
+                <option value="recent">Recentes</option>
+                <option value="favorites">Favoritos</option>
+              </select></label>
+              <button id="symbol-favorite" type="button" aria-pressed="false" disabled>Favoritar símbolo selecionado</button>
+              <p id="symbol-results" class="preview-note" role="status"></p>
+            </div>
             <div class="appearance-choices" data-appearance-icons></div>
             <label class="appearance-size" for="appearance-icon-size">
               <span>Tamanho do ícone</span><output for="appearance-icon-size">34 px</output>
@@ -357,22 +386,30 @@
             </label>
           </fieldset>
         </div>
-        <fieldset class="appearance-picker" data-app-name-option hidden>
-          <legend>Nome do aplicativo</legend>
-          <label class="appearance-label-toggle"><input type="checkbox" name="showAppName" checked> Exibir nome do app</label>
-        </fieldset>
         <footer class="appearance-inspector-footer">
           <button type="button" class="ghost" data-appearance-reset>Restaurar este botão</button>
         </footer>
       </aside>
       <section class="appearance-general" aria-labelledby="appearance-general-title">
-        <div class="heading"><h3 id="appearance-general-title">Aparência</h3><span class="appearance-scope">Vale para todos os botões e abas</span></div>
+        <header class="appearance-general-heading">
+          <span class="appearance-scope">Vale para todos os botões e abas</span>
+          <h3 id="appearance-general-title">Aparência geral</h3>
+        </header>
       <fieldset class="appearance-global appearance-theme-options">
         <legend>Temas dos botões</legend>
         <div class="appearance-style-choices" data-appearance-themes>
           <label class="appearance-choice"><input type="radio" name="theme" value="default" checked><span>Padrão</span></label>
           <label class="appearance-choice"><input type="radio" name="theme" value="graphite"><span>Grafite</span></label>
           <label class="appearance-choice"><input type="radio" name="theme" value="aurora"><span>Aurora</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="papel"><span>Papel</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="vidro"><span>Vidro</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="pixel"><span>Pixel</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="teclado"><span>Teclado</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="terminal"><span>Terminal</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="algodao"><span>Algodão</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="alto-contraste"><span>Alto contraste</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="planta"><span>Planta</span></label>
+          <label class="appearance-choice"><input type="radio" name="theme" value="faixa-colorida"><span>Faixa colorida</span></label>
         </div>
       </fieldset>
       <fieldset class="appearance-global appearance-border-options">
@@ -386,9 +423,9 @@
         </div>
         <template id="appearance-style-samples">
           <span class="appearance-samples" aria-hidden="true">
-            <span class="appearance-tile" data-icon="microphone" title="Microfone"></span>
-            <span class="appearance-tile" data-icon="volumeUp" data-color="blue" title="Volume +"></span>
-            <span class="appearance-tile" data-icon="splitWindows" data-color="violet" title="Dividir telas"></span>
+            <span class="appearance-tile" data-icon="microphone" data-theme-role="mic"><strong>Mic</strong></span>
+            <span class="appearance-tile" data-icon="volumeUp" data-theme-role="volume" data-color="blue"><strong>Volume</strong></span>
+            <span class="appearance-tile" data-icon="screenshot" data-theme-role="capture" data-color="violet"><strong>Captura</strong></span>
           </span>
         </template>
       </fieldset>
@@ -442,6 +479,6 @@
       <button value="cancel">Cancelar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/editor.js?v=141"></script>
+  <script type="module" src="/js/editor.js?v=152"></script>
 </body>
 </html>

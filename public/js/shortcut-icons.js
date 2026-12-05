@@ -1,3 +1,5 @@
+import { isCatalogSymbol } from './symbol-catalog.js';
+
 const speaker = '<path d="M11 5 6 9H3v6h3l5 4V5Z"/>';
 const icons = {
   connectionUsb: '<path d="M12 20V4m-3 3 3-3 3 3M12 16l5-4v-2M12 17l-5-4v-1"/><circle cx="12" cy="20" r="1.5"/><circle cx="7" cy="10.5" r="1.5"/><rect x="15.5" y="7" width="3" height="3" rx=".3"/>',
@@ -33,5 +35,8 @@ const icons = {
 };
 
 export function shortcutIcon(name, className = 'shortcut-icon') {
+  if (isCatalogSymbol(name)) {
+    return `<svg class="${className}" aria-hidden="true" viewBox="0 0 256 256" fill="currentColor"><use href="/icons/phosphor.svg#${name}"/></svg>`;
+  }
   return `<svg class="${className}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
 }

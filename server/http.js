@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { readAppIcon } from './app-icons.js';
 import { apiRoutes } from './api.js';
 import { hasLocalHost, hasLocalOrigin, hasPanelHost, hasPanelOrigin, isLanRequest, lanPanelAddress } from './local-request.js';
 import { isPaired, pairingRoute, pairingShortcutRoute, pairingUsbRoute } from './pairing.js';
@@ -91,6 +92,15 @@ export function createStaticHandler({ setWifiEnabled } = {}) {
         (!['GET', 'HEAD'].includes(req.method) && !lanPanelCommands.has(urlPath)))) {
       res.writeHead(403);
       return res.end();
+    }
+    const appIcon = /^\/app-icons\/([a-z0-9-]+)$/.exec(urlPath);
+    if (appIcon && ['GET', 'HEAD'].includes(req.method)) {
+      if (!isPaired(req)) { res.writeHead(401); return res.end(); }
+      const icon = await readAppIcon(appIcon[1]);
+      if (!icon) { res.writeHead(404); return res.end(); }
+      const [type, image] = icon;
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : image);
     }
     if (Object.hasOwn(apiRoutes, urlPath)) {
       if (!isPaired(req)) { res.writeHead(401, { 'Cache-Control': 'no-store' }); return res.end(); }

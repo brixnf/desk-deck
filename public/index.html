@@ -13,8 +13,8 @@
   <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/brand/icon-192.png">
   <title>Desk Deck</title>
-  <link rel="stylesheet" href="/css/style.css?v=103">
-  <link rel="stylesheet" href="/css/button-themes.css?v=1">
+  <link rel="stylesheet" href="/css/style.css?v=110">
+  <link rel="stylesheet" href="/css/button-themes.css?v=2">
   <link rel="stylesheet" href="/css/pairing.css?v=1">
 </head>
 <body>
@@ -83,6 +83,17 @@
     <div class="deck-picker-options"></div>
     <form method="dialog"><button type="submit">Fechar</button></form>
   </dialog>
+  <dialog id="discord-sound-picker" class="deck-picker" aria-labelledby="discord-sound-title">
+    <header class="sound-picker-header">
+      <div><h2 id="discord-sound-title">Sons do Discord</h2><p class="sound-picker-channel"></p></div>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </header>
+    <p role="status"></p>
+    <div class="sound-picker-list"></div>
+    <footer class="sound-picker-footer">
+      <button type="button" data-leave-voice disabled>Desconectar bot</button>
+    </footer>
+  </dialog>
   <dialog id="page-picker" class="deck-picker" aria-labelledby="page-picker-title">
     <h2 id="page-picker-title">Abas do Desk Deck</h2>
     <div class="deck-picker-options"></div>
@@ -91,7 +102,7 @@
       <button type="submit">Fechar</button>
     </form>
   </dialog>
-  <script type="module" src="/js/app.js?v=123"></script>
+  <script type="module" src="/js/app.js?v=133"></script>
   <script type="module" src="/js/pwa.js"></script>
 </body>
 </html>

@@ -129,6 +129,22 @@ O usuário repetiu o teste com o pacote local atualizado. O APK abriu com o cabo
 
 ## Testes pendentes
 
+- [x] **Sons nativos do Discord com bot.** O usuário confirmou o teste de seleção de som do servidor no APK usando o widget **Sons do servidor**. O bot foi configurado para um canal de voz de teste com permissões **Ver canal**, **Conectar**, **Falar** e **Usar efeitos sonoros**. [API do Soundboard](https://docs.discord.com/developers/resources/soundboard)
+- [ ] **Seletor de sons e permanência do bot na call.** Buscar um efeito no APK, tocar dois em sequência e confirmar que o seletor fica aberto e que o bot permanece no canal entre os efeitos. Depois, usar **Desconectar bot** e confirmar a saída. A reutilização da conexão passou em simulação.
+
+No PowerShell, com o servidor anterior parado e na pasta do projeto:
+
+```powershell
+$secret = Read-Host 'Token do bot' -AsSecureString
+$env:DESKDECK_DISCORD_BOT_TOKEN = [Net.NetworkCredential]::new('', $secret).Password
+$env:DESKDECK_DISCORD_SERVER_ID = Read-Host 'ID do servidor'
+node .\server\index.js --open-editor
+```
+
+Para testar pelo Wi-Fi, use **Conexão → Ativar Wi-Fi** no editor quando necessário. O token fica na sessão do PowerShell e nunca deve ser enviado pelo chat ou incluído no repositório.
+
+Em **Configurações → Integrações → Discord**, informe seu **ID de usuário do Discord** e clique em **Salvar ID**. O próximo som já usa o ID salvo. Entre em um canal de voz do servidor autorizado, toque um som, mude de canal sem fechar o seletor e toque outro. Ambos os canais precisam permitir que o bot veja, conecte, fale e use efeitos sonoros. Uma instalação anterior pode continuar usando o ID de usuário ou de canal definido no PowerShell até que um ID seja salvo no editor.
+
 - [x] Teste visual do vínculo USB. O usuário conferiu os quatro dígitos no celular e no editor, autorizou no PC e confirmou que o vínculo funcionou.
 - [x] Celular sem o Desk Deck recebeu o APK pela primeira vez. O servidor abriu a atividade automaticamente e o usuário confirmou a abertura ao reconectar o USB.
 - [x] Atalho do Windows executado com o controle atualizado e um perfil temporário sem autorização. O navegador consumiu o convite de uso único e conectou ao WebSocket do painel sem o código do arquivo.
